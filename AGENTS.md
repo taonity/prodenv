@@ -1,1 +1,3 @@
 - Create documentation only when explicitly requested or approved by the user; keep it concise, explain why rather than what, and avoid duplicating existing documentation or information evident from the code.
+- Read the decision index and the records relevant to the task. When recording an authorized decision, use a stable `LOCAL-` ID and capture its status, date, scope, evidence, rationale, and consequences. Link replacements so earlier rationale remains available. [Local decision history](docs/DECISION_HISTORY_LOCAL.md)
+- Record manual host and account setup after deployment. Keep routine Compose startup commands in their existing workflow and link to feature guides for detailed procedures. [Manual post-deployment steps](docs/DEPLOYMENT.md)

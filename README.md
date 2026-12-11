@@ -24,6 +24,8 @@ This repository contains a production environment for Docker applications, inclu
 
 Sensitive information has been removed; this repository is intended for review.
 
+For VPS setup after the Compose stack starts, follow the [manual post-deployment steps](docs/DEPLOYMENT.md).
+
 See [backup/README.md](backup/README.md) for backup setup, project integration, retention, restore testing, and server migration procedures.
 
 ### Notes
@@ -42,12 +44,6 @@ Configure automatic Docker log retention. See the [Docker JSON-file logging docu
 }
 ```
 
-#### NGINX certificate renewal
-
-Run every six hours to renew certificates and reload NGINX:
-
-```cron
-0 */6 * * * docker compose -f /path/to/docker-compose.yml up certbot && docker compose -f /path/to/docker-compose.yml exec nginx nginx -s reload
-```
+#### NGINX certificate generation
 
 TODO: consider an NGINX module for certificate generation.
