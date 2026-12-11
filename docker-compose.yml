@@ -296,44 +296,22 @@ services:
      - nginx
 
   vulnerability-docker-api:
-    profiles: [vulnerability-scan]
-    image: nginx:1.30.9@sha256:b179244a74b5b647730df8d34d15de47fc5bcdc670b698b7a4f5599b0fcff5dc
-    entrypoint: [nginx, -g, "daemon off;"]
-    volumes:
-      - ./logging/vulnerability-scan/docker-api.conf:/etc/nginx/nginx.conf:ro
-      - /var/run/docker.sock:/var/run/docker.sock:ro
-    networks:
-      - vulnerability-api
-    security_opt: [no-new-privileges:true]
+    extends:
+      file: logging/vulnerability-scan/docker-compose.yml
+      service: vulnerability-docker-api
+    cpus: 0.25
     mem_limit: 64m
-    restart: unless-stopped
+    memswap_limit: 64m
+    pids_limit: 64
 
   vulnerability-scan:
-    profiles: [vulnerability-scan]
-    build: ./logging/vulnerability-scan
-    depends_on:
-      - vulnerability-docker-api
-      - ntfy
-    environment:
-      SCAN_PROJECTS: ${PRODENV_VULNERABILITY_PROJECTS:-${COMPOSE_PROJECT_NAME:-prodenv}}
-      PRIORITY_SERVICES: ${PRODENV_VULNERABILITY_PRIORITY_SERVICES:-nginx,portainer,docker-webhook,ntfy,grafana}
-      CANDIDATE_IMAGES: ${PRODENV_VULNERABILITY_CANDIDATES:-}
-      NTFY_TOKEN: ${PRODENV_VULNERABILITY_NTFY_TOKEN:-}
-      REPORT_URL: ${PRODENV_VULNERABILITY_REPORT_URL:-https://ntfy.taonity.org/security-report}
-    networks:
-      - vulnerability-api
-      - nginx
-    volumes:
-      - vulnerability-state:/data
-      - vulnerability-reports:/report
-    read_only: true
-    cap_drop: [ALL]
-    security_opt: [no-new-privileges:true]
-    init: true
-    cpus: 1.0
+    extends:
+      file: logging/vulnerability-scan/docker-compose.yml
+      service: vulnerability-scan
+    cpus: 1.00
     mem_limit: 1g
+    memswap_limit: 1536m
     pids_limit: 128
-    restart: unless-stopped
  
 volumes:
   vulnerability-state:

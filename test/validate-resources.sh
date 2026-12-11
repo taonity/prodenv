@@ -78,7 +78,10 @@ try {
     }
   }
 
-  const infrastructure = compose(['docker-compose.yml']);
+  const infrastructure = compose(['docker-compose.yml'], [], {COMPOSE_PROFILES: 'vulnerability-scan'});
+  for (const service of ['vulnerability-docker-api', 'vulnerability-scan']) {
+    assert(infrastructure.services[service], `${service}: missing from the vulnerability-scan profile`);
+  }
   checkLimits(infrastructure.services);
   assert(!infrastructure.services.cadvisor.ports, 'cAdvisor must not publish a host port');
   const totalMiB = Object.values(infrastructure.services)
