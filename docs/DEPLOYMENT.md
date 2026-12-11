@@ -12,7 +12,7 @@ docker compose exec ntfy ntfy access vulnerability-publisher prodenv-security wr
 docker compose exec ntfy ntfy token add vulnerability-publisher
 ```
 
-Set `PRODENV_VULNERABILITY_NTFY_TOKEN` in the repository root `.env` for the scanner’s next recreation. If your reader account needs topic access, replace `YOUR_NTFY_USER` below with its username. Subscribe to `prodenv-security` on your phone and use the same account to open the report. [Security report](https://ntfy.taonity.org/security-report)
+Set `PRODENV_VULNERABILITY_NTFY_TOKEN` in `logging/vulnerability-scan/.env` for the scanner’s next recreation. If your reader account needs topic access, replace `YOUR_NTFY_USER` below with its username. Subscribe to `prodenv-security` on your phone and use the same account to open the report. [Security report](https://ntfy.taonity.org/security-report)
 
 ```sh
 docker compose exec ntfy ntfy access YOUR_NTFY_USER prodenv-security read-only
