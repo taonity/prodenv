@@ -264,6 +264,8 @@ services:
     networks:
      - nginx
      - prodenv-shared-internal
+    volumes:
+      - vulnerability-reports:/var/www/vulnerability-reports:ro
   certbot:
     extends:
       file: nginx/certbot/docker-compose.yml
@@ -292,8 +294,50 @@ services:
     pids_limit: 256
     networks:
      - nginx
+
+  vulnerability-docker-api:
+    profiles: [vulnerability-scan]
+    image: nginx:1.30.9@sha256:b179244a74b5b647730df8d34d15de47fc5bcdc670b698b7a4f5599b0fcff5dc
+    entrypoint: [nginx, -g, "daemon off;"]
+    volumes:
+      - ./logging/vulnerability-scan/docker-api.conf:/etc/nginx/nginx.conf:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks:
+      - vulnerability-api
+    security_opt: [no-new-privileges:true]
+    mem_limit: 64m
+    restart: unless-stopped
+
+  vulnerability-scan:
+    profiles: [vulnerability-scan]
+    build: ./logging/vulnerability-scan
+    depends_on:
+      - vulnerability-docker-api
+      - ntfy
+    environment:
+      SCAN_PROJECTS: ${PRODENV_VULNERABILITY_PROJECTS:-${COMPOSE_PROJECT_NAME:-prodenv}}
+      PRIORITY_SERVICES: ${PRODENV_VULNERABILITY_PRIORITY_SERVICES:-nginx,portainer,docker-webhook,ntfy,grafana}
+      CANDIDATE_IMAGES: ${PRODENV_VULNERABILITY_CANDIDATES:-}
+      NTFY_TOKEN: ${PRODENV_VULNERABILITY_NTFY_TOKEN:-}
+      REPORT_URL: ${PRODENV_VULNERABILITY_REPORT_URL:-https://ntfy.taonity.org/security-report}
+    networks:
+      - vulnerability-api
+      - nginx
+    volumes:
+      - vulnerability-state:/data
+      - vulnerability-reports:/report
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    init: true
+    cpus: 1.0
+    mem_limit: 1g
+    pids_limit: 128
+    restart: unless-stopped
  
 volumes:
+  vulnerability-state:
+  vulnerability-reports:
   crowdsec-config:
   crowdsec-data:
   promtail-positions:
@@ -317,6 +361,8 @@ volumes:
   prometheus_data:
 
 networks:
+  vulnerability-api:
+    internal: true
   nginx:
   logging:
   backup-validation:
