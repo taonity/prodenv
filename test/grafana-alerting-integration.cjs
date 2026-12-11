@@ -60,13 +60,16 @@ async function main() {
     publishMetrics();
     metricsTimer = setInterval(publishMetrics, 1000);
     start('metrics', 'busybox:latest', ['httpd', '-f', '-p', '8080', '-h', '/fixtures/exporter']);
+    const botRules = fs.readFileSync(path.join(root, 'logging/prometheus/bot-alerts.yml'), 'utf8');
+    write('bot-alerts.yml', botRules.replace('interval: 1m', 'interval: 5s')
+      .replace('offset 1m', 'offset 5s'));
     write('prometheus.json', {
       global: {scrape_interval: '1s', evaluation_interval: '1s'},
-      rule_files: ['/rules/bot-alerts.yml'],
+      rule_files: ['/fixtures/bot-alerts.yml'],
       scrape_configs: [{job_name: 'sinair-llm-bot-prod', static_configs: [{targets: ['metrics:8080']}]}],
     });
     const prometheus = start('prometheus', 'prom/prometheus:v2.47.1', ['--config.file=/fixtures/prometheus.json'],
-      ['-p', '127.0.0.1::9090', '-v', `${root}/logging/prometheus:/rules:ro`]);
+      ['-p', '127.0.0.1::9090']);
     const prometheusUrl = endpoint(prometheus, 9090);
     await waitFor('Prometheus', () => request(prometheusUrl + '/api/v1/status/buildinfo').status === 'success');
 
@@ -82,9 +85,14 @@ async function main() {
       '-d', 'unauthenticated fixture', ntfyUrl + '/alert'])));
 
     fs.cpSync(path.join(root, 'logging/grafana/provisioning'), path.join(directory, 'provisioning'), {recursive: true});
+    const botProvisioning = path.join(directory, 'provisioning/alerting/sinair-llm-bot-prod.yml');
+    fs.writeFileSync(botProvisioning, fs.readFileSync(botProvisioning, 'utf8')
+      .replace('interval: 30s', 'interval: 10s').replace('group_interval: 1m', 'group_interval: 5s')
+      .replace('sinair:chat_participation:warning[2m]', 'sinair:chat_participation:warning[30s]'));
     const grafana = start('grafana', 'grafana/grafana:11.6.0', [], ['-p', '127.0.0.1::3000',
       '-e', 'GF_SECURITY_ADMIN_PASSWORD=fixture-alerting', '-e', 'GF_ANALYTICS_REPORTING_ENABLED=false',
       '-e', 'GF_ANALYTICS_CHECK_FOR_UPDATES=false', '-e', 'GF_PLUGINS_PREINSTALL_DISABLED=true',
+      '-e', 'GF_UNIFIED_ALERTING_ALERTMANAGER_CONFIG_POLL_INTERVAL=2s',
       '-e', `NTFY_TOKEN=${token}`, '-e', `WEB_SECURITY_NTFY_TOKEN=${token}`,
       '-v', `${directory}/provisioning:/etc/grafana/provisioning:ro`]);
     const grafanaUrl = endpoint(grafana, 3000);
@@ -102,8 +110,13 @@ async function main() {
     }
     console.log('All production Grafana alert files and dashboards provisioned successfully.');
 
+    const hasBotRoute = route => route && (route.receiver === 'sinair-llm-bot-prod-ntfy' || (route.routes || []).some(hasBotRoute));
+    await waitFor('Grafana activated the participation notification route', () => hasBotRoute(
+      request(grafanaUrl + '/api/alertmanager/grafana/config/api/v1/alerts', grafanaAuth).alertmanager_config.route));
     const liveRules = () => request(grafanaUrl + '/api/prometheus/grafana/api/v1/rules', grafanaAuth).data.groups.flatMap(group => group.rules);
     const botRule = () => liveRules().find(rule => rule.name === 'sinair-llm-bot-prod chat participation');
+    const promQuery = expression => request(prometheusUrl + '/api/v1/query?query=' + encodeURIComponent(expression)).data.result;
+    await waitFor('Recorded below-threshold room baseline', () => promQuery('sinair:chat_window_bot_messages:valid{room="#chat"}')[0]?.value[1] === '3');
     await waitFor('Healthy initial rule evaluation', () => {
       const rule = botRule();
       return rule && rule.health === 'ok' && rule.lastEvaluation && !rule.lastEvaluation.startsWith('0001') && rule.state === 'inactive';
@@ -115,29 +128,35 @@ async function main() {
     counts['#chat'].bot = 4;
     publishMetrics();
     const first = await waitFor('Four-message alert delivered through Prometheus, Grafana and authenticated ntfy', () => notices()[0]);
-    assert(first.title.includes('sinair-llm-bot-prod'));
+    assert(first.title.includes('Sinair chat participation warning'));
     assert(first.message.includes('sent 4 of the last 100 messages in #chat'), first.message);
     assert(!first.message.includes('#quiet') && !first.message.includes('#short'));
     assert(!first.message.includes('"alerts"'), 'Notification must be formatted text');
+    assert.equal(first.priority ?? 3, 3, 'Participation warnings must use normal, not high or urgent priority');
+    assert.deepEqual(first.tags, ['warning']);
     console.log('Four messages trigger only the matching room and reach the authenticated alert topic.');
 
     counts['#chat'].bot = 5;
     publishMetrics();
-    await new Promise(resolve => setTimeout(resolve, 65000));
+    await new Promise(resolve => setTimeout(resolve, 15000));
     assert.equal(notices().length, 1, 'The fifth bot message must not create a second notification');
     assert.equal(botRule().health, 'ok');
     console.log('The fifth bot message keeps the alert active without a second notification.');
 
     counts['#chat'].bot = 3;
     publishMetrics();
-    await waitFor('Alert recovery', () => botRule().state === 'inactive');
-    await new Promise(resolve => setTimeout(resolve, 65000));
-    assert.equal(notices().length, 1, 'Recovery notifications are disabled');
+    await waitFor('Room goes below threshold', () => promQuery('sinair:chat_window_bot_messages:valid{room="#chat"}')[0]?.value[1] === '3');
+    await waitFor('Warning delivery window closes', () => botRule().state === 'inactive');
+    assert.equal(notices().length, 1, 'No recovery notification');
     counts['#quiet'].bot = 4;
     publishMetrics();
-    await waitFor('Independent second-room notification', () => notices().find(event => event.message.includes('in #quiet')));
-    assert.equal(notices().length, 2);
-    console.log('Fifth-message deduplication, recovery suppression and independent room notifications passed.');
+    counts['#chat'].bot = 4;
+    publishMetrics();
+    await waitFor('Both rooms are above threshold', () => promQuery('sinair:chat_window_bot_messages:valid >= 4').length === 2);
+    await new Promise(resolve => setTimeout(resolve, 15000));
+    assert.equal(botRule().state, 'inactive');
+    assert.equal(notices().length, 1, 'New crossings in either room must respect the same cooldown');
+    console.log('Warning presentation, transition deduplication and the shared daily cooldown passed.');
 
     run('docker', ['restart', grafana]);
     const restartedUrl = endpoint(grafana, 3000);

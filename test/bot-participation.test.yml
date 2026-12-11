@@ -1,0 +1,84 @@
+rule_files:
+  - ../logging/prometheus/bot-alerts.yml
+evaluation_interval: 1m
+tests:
+  - name: only a new valid crossing can use the project-wide cooldown
+    interval: 1m
+    input_series:
+      - series: up{job="sinair-llm-bot-prod",instance="backend"}
+        values: '1+0x1450'
+      - series: bot_metrics_snapshot_timestamp_seconds{job="sinair-llm-bot-prod",instance="backend"}
+        values: '0+60x1450'
+      - series: bot_chat_window_messages{job="sinair-llm-bot-prod",instance="backend",room="#chat",window="100"}
+        values: '100+0x1450'
+      - series: bot_chat_window_bot_messages{job="sinair-llm-bot-prod",instance="backend",room="#chat",window="100"}
+        values: '3 4 5 3 4+0x1438 3 4 5'
+      - series: bot_chat_window_messages{job="sinair-llm-bot-prod",instance="backend",room="#quiet",window="100"}
+        values: '100+0x1450'
+      - series: bot_chat_window_bot_messages{job="sinair-llm-bot-prod",instance="backend",room="#quiet",window="100"}
+        values: '3+0x4 4 3+0x1435 6+0x8'
+      - series: bot_chat_window_messages{job="sinair-llm-bot-prod",instance="backend",room="#already-high",window="100"}
+        values: '100+0x1450'
+      - series: bot_chat_window_bot_messages{job="sinair-llm-bot-prod",instance="backend",room="#already-high",window="100"}
+        values: '8+0x1450'
+    promql_expr_test:
+      - expr: sinair:chat_participation:warning
+        eval_time: 0m
+        exp_samples: []
+      - expr: sinair:chat_participation:warning
+        eval_time: 1m
+        exp_samples:
+          - labels: 'sinair:chat_participation:warning{room="#chat"}'
+            value: 4
+      - expr: max_over_time(sinair:chat_participation:warning[2m])
+        eval_time: 2m
+        exp_samples:
+          - labels: '{room="#chat"}'
+            value: 4
+      - expr: max_over_time(sinair:chat_participation:warning[2m])
+        eval_time: 4m
+        exp_samples: []
+      - expr: sinair:chat_participation:warning
+        eval_time: 4m
+        exp_samples: []
+      - expr: sinair:chat_participation:warning
+        eval_time: 5m
+        exp_samples: []
+      - expr: sinair:chat_participation:warning
+        eval_time: 24h2m
+        exp_samples: []
+      - expr: sinair:chat_participation:warning
+        eval_time: 24h3m
+        exp_samples: []
+      - expr: sinair:chat_participation:warning
+        eval_time: 24h4m
+        exp_samples:
+          - labels: 'sinair:chat_participation:warning{room="#chat"}'
+            value: 4
+      - expr: max_over_time(sinair:chat_participation:warning[2m])
+        eval_time: 24h7m
+        exp_samples: []
+
+  - name: missing or incomplete data does not count as a below-threshold sample
+    interval: 1m
+    input_series:
+      - series: up{job="sinair-llm-bot-prod",instance="backend"}
+        values: '1 0 1 1 1 1'
+      - series: bot_metrics_snapshot_timestamp_seconds{job="sinair-llm-bot-prod",instance="backend"}
+        values: '0+60x5'
+      - series: bot_chat_window_messages{job="sinair-llm-bot-prod",instance="backend",room="#chat",window="100"}
+        values: '100 100 100 99 100 100'
+      - series: bot_chat_window_bot_messages{job="sinair-llm-bot-prod",instance="backend",room="#chat",window="100"}
+        values: '3 3 4 3 3 4'
+    promql_expr_test:
+      - expr: sinair:chat_participation:warning
+        eval_time: 2m
+        exp_samples: []
+      - expr: sinair:chat_participation:warning
+        eval_time: 4m
+        exp_samples: []
+      - expr: sinair:chat_participation:warning
+        eval_time: 5m
+        exp_samples:
+          - labels: 'sinair:chat_participation:warning{room="#chat"}'
+            value: 4

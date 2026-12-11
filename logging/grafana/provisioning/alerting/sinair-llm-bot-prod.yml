@@ -7,12 +7,12 @@ contactPoints:
         type: webhook
         disableResolveMessage: true
         settings:
-          url: http://ntfy/alert?template=grafana
+          url: 'http://ntfy/alert?template=yes&message=%7B%7B%20.message%20%7D%7D&title=Sinair%20chat%20participation%20warning&priority=3&tags=warning&click=https%3A%2F%2Fgrafana.taonity.org%2Fd%2Fmobile-overview'
           httpMethod: POST
           authorization_scheme: Bearer
           authorization_credentials: $NTFY_TOKEN
           maxAlerts: '0'
-          title: 'sinair-llm-bot-prod: {{ .Status }}'
+          title: 'sinair-llm-bot-prod: participation warning'
           message: |-
             {{ range .Alerts }}{{ .Annotations.summary }}
             {{ .Annotations.description }}
@@ -29,7 +29,7 @@ groups:
         condition: B
         for: 0s
         noDataState: OK
-        execErrState: Error
+        execErrState: OK
         annotations:
           summary: 'sinair-llm-bot-prod sent {{ $values.A.Value }} of the last 100 messages in {{ $labels.room }}'
           description: '4 or more bot messages in the latest 100 total chat messages. Check recent replies in the bot console.'
@@ -43,7 +43,7 @@ groups:
           group_by: [grafana_folder, alertname, room]
           group_wait: 0s
           group_interval: 1m
-          repeat_interval: 4h
+          repeat_interval: 24h
         data:
           - refId: A
             datasourceUid: Prometheus
@@ -52,7 +52,7 @@ groups:
               to: 0
             model:
               refId: A
-              expr: max by (room) (ALERTS{alertname="BotChatParticipationHigh",alertstate="firing",job="sinair-llm-bot-prod"} * on(job, instance, platform, room, window) bot_chat_window_bot_messages{job="sinair-llm-bot-prod",window="100"}) or vector(0)
+              expr: max_over_time(sinair:chat_participation:warning[2m]) or vector(0)
               instant: true
               range: false
               intervalMs: 1000

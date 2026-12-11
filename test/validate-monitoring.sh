@@ -53,6 +53,10 @@ docker run --rm --entrypoint promtool \
 
 docker run --rm --entrypoint promtool \
   -v "$PWD:/work:ro" -w /work \
+  prom/prometheus:v2.47.1 test rules test/bot-participation.test.yml
+
+docker run --rm --entrypoint promtool \
+  -v "$PWD:/work:ro" -w /work \
   prom/prometheus:v2.47.1 test rules test/backup-retention-rules.test.yml
 docker run --rm --entrypoint promtool \
   -v "$PWD:/work:ro" -w /work \

@@ -25,6 +25,9 @@ jobs:
     steps:
       - uses: actions/checkout@v3
 
+      - name: Test participation warning transitions and daily limit
+        run: docker run --rm --entrypoint promtool -v "$PWD:/work:ro" -w /work prom/prometheus:v2.47.1 test rules test/bot-participation.test.yml
+
       - name: Run Tests
         working-directory: ./test
         run: |
