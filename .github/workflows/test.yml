@@ -21,7 +21,7 @@ jobs:
           docker run --rm --entrypoint promtool -v "$PWD:/work:ro" -w /work \
             prom/prometheus:v2.47.1 test rules test/backup-retention-rules.test.yml
   test:
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@v3
 
