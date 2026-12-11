@@ -1,7 +1,7 @@
 module.exports = function fitPanel(context) {
   const root = context.element;
   const panel = root.closest('.react-grid-item');
-  const content = root.querySelector('.alert-list,.alert-history,.health-grid,.health-empty');
+  const content = root.querySelector('.alert-list,.alert-history,.health-grid,.health-empty,.container-pairs,.container-empty,.project-pairs,.project-empty');
   if (!panel || !content) return;
   const grid = panel.parentElement;
   const key = Symbol.for('prodenv.contentLayout');

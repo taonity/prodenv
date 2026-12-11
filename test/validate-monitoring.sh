@@ -145,23 +145,27 @@ assert.equal(messages.title, 'Chat messages');
 assert.deepEqual(messages.targets.map(target => target.legendFormat), ['Human messages', 'Bot replies']);
 assert(messages.targets.every(target => target.instant && target.expr.includes('[$__range]')));
 const messageActivity = panels.find(panel => panel.id === 20);
-assert.equal(messageActivity.type, 'timeseries');
-assert.equal(messageActivity.title, 'Chat activity');
-assert.equal(messageActivity.gridPos.y, 17);
-assert.equal(messageActivity.gridPos.w, 24);
-assert.equal(messageActivity.timeFrom, undefined);
-assert.equal(messageActivity.hideTimeOverride, undefined);
-assert.equal(messageActivity.interval, '1m');
-assert.equal(messageActivity.maxDataPoints, 48);
-assert.deepEqual(messageActivity.targets.map(target => target.legendFormat), ['Human messages', 'Bot replies']);
-assert(messageActivity.targets.every(target => target.range && !target.instant && target.interval === '1m' && target.expr.includes('[$__interval]')));
+const replyActivity = panels.find(panel => panel.id === 21);
+const activityPanels = [messageActivity, replyActivity];
+assert.deepEqual(activityPanels.map(panel => panel.title), ['Chat messages', 'Bot replies']);
+for (const [index, panel] of activityPanels.entries()) {
+  assert.equal(panel.type, 'timeseries');
+  assert.deepEqual(panel.gridPos, {x: index * 12, y: 17, w: 12, h: 7});
+  assert.equal(panel.timeFrom, undefined);
+  assert.equal(panel.hideTimeOverride, undefined);
+  assert.equal(panel.interval, '1m');
+  assert.equal(panel.maxDataPoints, 48);
+  assert.equal(panel.targets.length, 1);
+  assert(panel.targets.every(target => target.range && !target.instant && target.interval === '1m' && target.expr.includes('[$__interval]')));
+  assert.equal(panel.fieldConfig.defaults.custom.drawStyle, 'bars');
+  assert.deepEqual(panel.fieldConfig.overrides, []);
+  assert.deepEqual(panel.options.legend.calcs, ['lastNotNull']);
+}
+assert.deepEqual(activityPanels.flatMap(panel => panel.targets.map(target => target.legendFormat)), ['Human messages', 'Bot replies']);
 assert(messageActivity.targets[0].expr.includes('bot_chat_human_messages_total'));
-assert(messageActivity.targets[1].expr.includes('bot_replies_acknowledged_total'));
-assert.equal(messageActivity.fieldConfig.defaults.custom.drawStyle, 'bars');
-assert.equal(messageActivity.fieldConfig.overrides[0].matcher.options, 'Bot replies');
-assert.equal(messageActivity.fieldConfig.overrides[0].properties.find(property => property.id === 'custom.drawStyle').value, 'line');
-assert.deepEqual(messageActivity.options.legend.calcs, ['lastNotNull']);
-assert.equal(panels.filter(panel => panel.type === 'timeseries' && panel.targets.some(target => /bot_chat_human_messages|bot_replies_acknowledged/.test(target.expr))).length, 1);
+assert(replyActivity.targets[0].expr.includes('bot_replies_acknowledged_total'));
+assert.equal(panels.filter(panel => panel.type === 'timeseries' && panel.targets.some(target => /bot_chat_human_messages|bot_replies_acknowledged/.test(target.expr))).length, 2);
+for (const mobile of mobileDashboards) assert.equal(mobile.graphTooltip, 2, 'Share hover timestamps and tooltips across supported charts');
 const humanMessages = messages.targets[0].expr;
 const botReplies = messages.targets[1].expr;
 const failures = panels.find(panel => panel.id === 10);
@@ -178,7 +182,7 @@ assert.equal(containerTable.gridPos.x, 0);
 assert.equal(containerTable.type, 'marcusolsson-dynamictext-panel');
 assert.equal(containerTable.repeat, undefined);
 assert.equal(containerTable.options.renderMode, 'allRows');
-assert(containerTable.options.styles.includes('grid-template-columns: repeat(2, minmax(0, 1fr))'));
+assert(containerTable.options.styles.includes('repeat(auto-fit, minmax(min(100%, 160px), 1fr))'));
 assert.deepEqual(containerTable.transformations[0], {id: 'joinByField', options: {byField: 'name', mode: 'outer'}});
 const helpers = {};
 require('vm').runInNewContext(containerTable.options.helpers, {context: {handlebars: {registerHelper: (name, helper) => { helpers[name] = helper; }}}});
@@ -233,16 +237,19 @@ const productionShares = mobileDashboards.find(mobile => mobile.uid === 'mobile-
 const alertPanel = panels.find(panel => panel.id === 14);
 const serverDashboard = mobileDashboards.find(mobile => mobile.uid === 'mobile-server');
 const serverAlertPanel = flatten(serverDashboard.panels).find(panel => panel.id === 7);
-const quickResourcePanels = [5, 24].map(id => serverDashboard.panels.find(panel => panel.id === id));
-assert.deepEqual(quickResourcePanels.map(panel => panel.title), ['Host resources', 'Pressure']);
-assert(quickResourcePanels.every(panel => panel.gridPos.y === 11 && panel.gridPos.h === 4));
-assert.deepEqual(quickResourcePanels.map(panel => panel.type), ['marcusolsson-dynamictext-panel', 'bargauge']);
-assert(quickResourcePanels[0].options.styles.includes('@media (max-width:600px)'));
-assert(quickResourcePanels[0].options.content.includes('class=\"quick-resources\"'));
+const quickResourcePanels = [24, 40, 41, 42, 43, 44, 5].map(id => serverDashboard.panels.find(panel => panel.id === id));
+assert.equal(serverDashboard.panels[0].title, 'Host resources');
+assert.equal(serverDashboard.panels[0].gridPos.y, 0);
+assert(quickResourcePanels.every(panel => panel.gridPos.y === 1 && panel.gridPos.h === 4));
+assert.deepEqual(quickResourcePanels.map(panel => panel.type), ['bargauge', ...Array(5).fill('gauge'), 'marcusolsson-dynamictext-panel']);
+const hostDetails = quickResourcePanels.at(-1);
+assert(hostDetails.options.styles.includes('white-space:normal'));
+assert(hostDetails.options.styles.includes('overflow-wrap:anywhere'));
+assert(hostDetails.options.content.includes('class=\"quick-resources\"'));
 assert.deepEqual(quickResourcePanels.flatMap(panel => panel.targets.map(target => target.legendFormat)), [
-  'CPU busy', 'System load', 'CPU cores',
-  'RAM used', 'RAM total', 'Swap used', 'Swap total',
-  'Root used', 'Root total', 'CPU', 'Memory', 'I/O', 'IRQ',
+  'CPU', 'Mem', 'I/O', 'IRQ', 'CPU busy', 'System load',
+  'RAM used', 'Swap used', 'Root used',
+  'CPU cores', 'Uptime', 'Root total', 'RAM total', 'Swap total',
 ]);
 const quickResourceQueries = quickResourcePanels.flatMap(panel => panel.targets.map(target => target.expr)).join('\n');
 for (const metric of ['node_load1', 'node_memory_MemAvailable_bytes', 'node_memory_SwapTotal_bytes', 'node_filesystem_avail_bytes',
@@ -250,13 +257,13 @@ for (const metric of ['node_load1', 'node_memory_MemAvailable_bytes', 'node_memo
   assert(quickResourceQueries.includes(metric), `Quick resource view is missing ${metric}`);
 }
 const uptimePanels = flatten(serverDashboard.panels).filter(panel => (panel.targets || []).some(target => target.expr.includes('node_boot_time_seconds')));
-assert.deepEqual(uptimePanels.map(panel => panel.id), [1], 'Uptime belongs only in the Host summary');
+assert.deepEqual(uptimePanels.map(panel => panel.id), [5], 'Uptime belongs only in Host details');
 assert.deepEqual(serverDashboard.panels.find(panel => panel.id === 10).targets.map(target => target.legendFormat), ['Available', 'Used', 'Swap used']);
 assert(serverDashboard.panels.find(panel => panel.id === 10).targets[1].expr.includes('MemTotal_bytes{job="node"} - node_memory_MemAvailable_bytes'));
 assert.deepEqual([14, 16, 15, 17].map(id => { const panel = serverDashboard.panels.find(candidate => candidate.id === id); return [panel.id, panel.gridPos.x, panel.gridPos.y]; }), [
-  [14, 0, 42], [16, 12, 42], [15, 0, 49], [17, 12, 49],
+  [14, 0, 41], [16, 12, 41], [15, 0, 48], [17, 12, 48],
 ]);
-assert(serverAlertPanel.gridPos.y < quickResourcePanels[0].gridPos.y);
+assert(quickResourcePanels[0].gridPos.y < serverAlertPanel.gridPos.y);
 assert(quickResourcePanels[0].gridPos.y < serverDashboard.panels.find(panel => panel.id === 4).gridPos.y);
 assert(serverDashboard.panels.find(panel => panel.id === 4).gridPos.y < productionShares.gridPos.y);
 assert(productionShares.gridPos.y < serverDashboard.panels.find(panel => panel.id === 11).gridPos.y);
@@ -296,7 +303,7 @@ assert(serverAlertPanel.options.content.includes('class="alert-details" hidden')
 assert(dashboard.panels.includes(alertPanel), 'Bot alerts must not be hidden in Diagnostics');
 assert(mobileDashboards.find(mobile => mobile.uid === 'mobile-server').panels.includes(serverAlertPanel));
 assert.equal(alertPanel.gridPos.y, 3);
-assert.equal(serverAlertPanel.gridPos.y, 3);
+assert.equal(serverAlertPanel.gridPos.y, 9);
 assert(!JSON.stringify(alertPanel.options).includes('viewPanel'));
 for (const history of [alertHistory]) {
   assert.equal(history.type, 'state-timeline');
@@ -325,7 +332,7 @@ assert.equal(serverAlertHistory.type, 'marcusolsson-dynamictext-panel');
 assert.equal(serverAlertHistory.options.renderMode, 'data');
 assert.equal(serverAlertHistory.title, 'Alert history');
 assert.equal(serverAlertHistory.timeFrom, undefined);
-assert(serverDashboard.panels.find(panel => panel.id === 1).targets[1].expr.includes('[$__range]'));
+assert(serverDashboard.panels.find(panel => panel.id === 1).targets[0].expr.includes('[$__range]'));
 assert(flatten(serverDashboard.panels).find(panel => panel.id === 38).targets[2].expr.includes('[$__range]'));
 assert.equal(serverAlertHistory.targets[0].expr, serverAlertPanel.targets[0].expr);
 assert.equal(serverAlertHistory.targets[0].range, true);
@@ -359,7 +366,7 @@ assert.deepEqual(historyHelpers.alertIdentity({container_label_com_docker_compos
 ]);
 assert.deepEqual(historyHelpers.alertIdentity({instance: 'node:9100', mountpoint: '/'}), [{label: 'Filesystem', value: '/'}, {label: 'Target', value: 'node:9100'}]);
 const sharedLayout = 'return (' + require(path.join(process.cwd(), 'logging/grafana/panel-layout.cjs')).toString() + ').call(this, context);';
-for (const panel of [serverAlertPanel, serverAlertHistory, serverDashboard.panels.find(panel => panel.id === 11), ...[dashboard, projectDashboard].map(mobile => flatten(mobile.panels).find(panel => panel.id === 40))]) assert.equal(panel.options.afterRender, sharedLayout);
+for (const panel of [serverAlertPanel, serverAlertHistory, productionShares, containerTable, projectContainerTable, serverDashboard.panels.find(panel => panel.id === 11), ...[dashboard, projectDashboard].map(mobile => flatten(mobile.panels).find(panel => panel.id === 40))]) assert.equal(panel.options.afterRender, sharedLayout);
 assert.equal(dashboard.panels.find(panel => panel.id === 9).gridPos.y, 38);
 assert(!mobileDashboards.some(mobile => flatten(mobile.panels).some(panel => panel.type === 'table')));
 assert(alertPanel.options.styles.includes('overflow-wrap: anywhere'));
@@ -505,7 +512,7 @@ fs.writeFileSync(path.join(process.env.MONITORING_TEST_DIRECTORY, 'dashboard-tes
           series: `prodenv_health_container_restarts_total{job="node",project="${project}",name="${project}-backend-1"}`, values: '0+10x1440',
         })),
       ], promql_expr_test: [
-        ...[humanMessages, botReplies, replyTime.targets[1].expr, ...failures.targets.map(target => target.expr), serverDashboard.panels.find(panel => panel.id === 1).targets[1].expr].map(expression => ({
+        ...[humanMessages, botReplies, replyTime.targets[1].expr, ...failures.targets.map(target => target.expr), serverDashboard.panels.find(panel => panel.id === 1).targets[0].expr].map(expression => ({
           expr: interpolate(expression, range), eval_time: '24h', exp_samples: [{labels: '{}', value: minutes * 10}],
         })),
         ...[dashboard, projectDashboard, serverDashboard].map(view => {
@@ -520,7 +527,7 @@ fs.writeFileSync(path.join(process.env.MONITORING_TEST_DIRECTORY, 'dashboard-tes
       name: `Chat chart counts use ${interval} buckets`, interval: '15s', input_series: [
         {series: 'bot_chat_human_messages_total{job="sinair-llm-bot-prod"}', values: '0+1x120'},
         {series: 'bot_replies_acknowledged_total{job="sinair-llm-bot-prod"}', values: '0+1x120'},
-      ], promql_expr_test: messageActivity.targets.map(target => ({
+      ], promql_expr_test: activityPanels.flatMap(panel => panel.targets).map(target => ({
         expr: interpolate(target.expr, '24h', interval), eval_time: '30m', exp_samples: [{labels: '{}', value: minutes * 4}],
       })),
     })),
