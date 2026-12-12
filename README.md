@@ -13,6 +13,7 @@ This repository contains a production environment for Docker applications, inclu
   - [Prometheus](https://hub.docker.com/r/prom/prometheus) — monitoring and metrics
   - [Node Exporter](https://hub.docker.com/r/prom/node-exporter) — host metrics exporter
   - [MinIO](https://hub.docker.com/r/minio/minio) — object storage for logs
+  - [Vulnerability scanner](logging/vulnerability-scan/README.md) — manual scans and report refresh
 - **Backup**
   - [Backrest](https://github.com/garethgeorge/backrest) — backup UI, scheduling, retention, and health operations
   - [restic](https://restic.net/) — encrypted, deduplicated off-site snapshots
