@@ -381,12 +381,121 @@
                        ]
                    },
                    {
+                       "id": 9003,
+                       "title": "Container CPU",
+                       "type": "table",
+                       "description": "CPU used is the average number of logical cores consumed over the previous five minutes. The limit columns apply when cAdvisor reports a positive CPU quota and scheduling period.",
+                       "datasource": {"type": "prometheus", "uid": "${DS_PROMETHEUS}"},
+                       "gridPos": {"h": 12, "w": 12, "x": 0, "y": 12},
+                       "fieldConfig": {
+                           "defaults": {
+                               "custom": {"align": "auto", "cellOptions": {"type": "auto"}, "filterable": true},
+                               "decimals": 2,
+                               "noValue": "N/A"
+                           },
+                           "overrides": [
+                               {
+                                   "matcher": {"id": "byName", "options": "Container"},
+                                   "properties": [{"id": "custom.width", "value": 270}]
+                               },
+                               {
+                                   "matcher": {"id": "byName", "options": "CPU limit used (%)"},
+                                   "properties": [
+                                       {"id": "unit", "value": "percent"},
+                                       {"id": "decimals", "value": 1},
+                                       {"id": "min", "value": 0},
+                                       {"id": "max", "value": 100},
+                                       {"id": "color", "value": {"mode": "thresholds"}},
+                                       {"id": "thresholds", "value": {"mode": "absolute", "steps": [{"color": "green", "value": null}, {"color": "orange", "value": 80}, {"color": "red", "value": 90}]}},
+                                       {"id": "custom.cellOptions", "value": {"type": "gauge", "mode": "basic", "valueDisplayMode": "text"}}
+                                   ]
+                               }
+                           ]
+                       },
+                       "options": {
+                           "showHeader": true,
+                           "cellHeight": "sm",
+                           "footer": {"show": false},
+                           "sortBy": [{"displayName": "CPU used (cores)", "desc": true}]
+                       },
+                       "targets": [
+                           {
+                               "refId": "A", "format": "table", "instant": true, "range": false,
+                               "expr": "max by (name) (sum without (cpu) (rate(container_cpu_usage_seconds_total{job=\"cadvisor\",instance=~\"$host_instance\",image!=\"\",name!=\"\",name=~\"$container_name\",container_label_com_docker_compose_project=~\"$compose_project\"}[5m])) and container_last_seen{job=\"cadvisor\"})"
+                           },
+                           {
+                               "refId": "B", "format": "table", "instant": true, "range": false,
+                               "expr": "max by (name) ((container_spec_cpu_quota{job=\"cadvisor\",instance=~\"$host_instance\",image!=\"\",name!=\"\",name=~\"$container_name\",container_label_com_docker_compose_project=~\"$compose_project\"} > 0) / (container_spec_cpu_period{job=\"cadvisor\"} > 0))"
+                           },
+                           {
+                               "refId": "C", "format": "table", "instant": true, "range": false,
+                               "expr": "max by (name) (100 * sum without (cpu) (rate(container_cpu_usage_seconds_total{job=\"cadvisor\",instance=~\"$host_instance\",image!=\"\",name!=\"\",name=~\"$container_name\",container_label_com_docker_compose_project=~\"$compose_project\"}[5m])) / ((container_spec_cpu_quota{job=\"cadvisor\"} > 0) / (container_spec_cpu_period{job=\"cadvisor\"} > 0)))"
+                           }
+                       ],
+                       "transformations": [
+                           {"id": "joinByField", "options": {"byField": "name", "mode": "outer"}},
+                           {"id": "filterFieldsByName", "options": {"include": {"names": ["name", "Value #A", "Value #B", "Value #C"]}}},
+                           {
+                               "id": "organize",
+                               "options": {
+                                   "indexByName": {"name": 0, "Value #A": 1, "Value #B": 2, "Value #C": 3},
+                                   "renameByName": {"name": "Container", "Value #A": "CPU used (cores)", "Value #B": "CPU limit (cores)", "Value #C": "CPU limit used (%)"}
+                               }
+                           }
+                       ]
+                   },
+                   {
+                       "id": 9004,
+                       "title": "Container Storage",
+                       "type": "table",
+                       "description": "Filesystem usage reported by cAdvisor includes the container's writable layer and Docker log files where supported. Mounted volumes and bind mounts are excluded. N/A means cAdvisor did not report usage for that container.",
+                       "datasource": {"type": "prometheus", "uid": "${DS_PROMETHEUS}"},
+                       "gridPos": {"h": 12, "w": 12, "x": 12, "y": 12},
+                       "fieldConfig": {
+                           "defaults": {
+                               "custom": {"align": "auto", "cellOptions": {"type": "auto"}, "filterable": true},
+                               "noValue": "N/A"
+                           },
+                           "overrides": [
+                               {
+                                   "matcher": {"id": "byName", "options": "Container"},
+                                   "properties": [{"id": "custom.width", "value": 270}]
+                               },
+                               {
+                                   "matcher": {"id": "byName", "options": "Storage used"},
+                                   "properties": [
+                                       {"id": "unit", "value": "bytes"},
+                                       {"id": "mappings", "value": [{"type": "value", "options": {"-1": {"text": "N/A"}}}]}
+                                   ]
+                               }
+                           ]
+                       },
+                       "options": {
+                           "showHeader": true,
+                           "cellHeight": "sm",
+                           "footer": {"show": false},
+                           "sortBy": [{"displayName": "Storage used", "desc": true}]
+                       },
+                       "targets": [
+                           {
+                               "refId": "A", "format": "table", "instant": true, "range": false,
+                               "expr": "max by (name) (container_fs_usage_bytes{job=\"cadvisor\",instance=~\"$host_instance\",image!=\"\",name!=\"\",name=~\"$container_name\",container_label_com_docker_compose_project=~\"$compose_project\"}) or on (name) (max by (name) (container_last_seen{job=\"cadvisor\",instance=~\"$host_instance\",image!=\"\",name!=\"\",name=~\"$container_name\",container_label_com_docker_compose_project=~\"$compose_project\"}) * 0 - 1)"
+                           }
+                       ],
+                       "transformations": [
+                           {
+                               "id": "organize",
+                               "options": {"excludeByName": {"Time": true}, "renameByName": {"name": "Container", "Value": "Storage used"}}
+                           }
+                       ]
+                   },
+                   {
                        "collapsed":  true,
                        "gridPos":  {
                                        "h":  1,
                                        "w":  24,
                                        "x":  0,
-                                       "y":  12
+                                       "y":  24
                                    },
                        "id":  26,
                        "panels":  [
@@ -867,7 +976,7 @@
                                        "h":  1,
                                        "w":  24,
                                        "x":  0,
-                                       "y":  13
+                                       "y":  25
                                    },
                        "id":  8,
                        "panels":  [
@@ -1726,7 +1835,7 @@
                                        "h":  1,
                                        "w":  24,
                                        "x":  0,
-                                       "y":  14
+                                       "y":  26
                                    },
                        "id":  45,
                        "panels":  [
@@ -3024,7 +3133,7 @@
                                        "h":  1,
                                        "w":  24,
                                        "x":  0,
-                                       "y":  15
+                                       "y":  27
                                    },
                        "id":  51,
                        "panels":  [
@@ -3518,7 +3627,7 @@
                                        "h":  1,
                                        "w":  24,
                                        "x":  0,
-                                       "y":  16
+                                       "y":  28
                                    },
                        "id":  53,
                        "panels":  [
@@ -3637,7 +3746,7 @@
                                        "h":  1,
                                        "w":  24,
                                        "x":  0,
-                                       "y":  17
+                                       "y":  29
                                    },
                        "id":  23,
                        "panels":  [
@@ -4664,7 +4773,7 @@
                                        "h":  1,
                                        "w":  24,
                                        "x":  0,
-                                       "y":  18
+                                       "y":  30
                                    },
                        "id":  63,
                        "panels":  [
@@ -9401,7 +9510,7 @@
     "timezone":  "",
     "title":  "cadvisor dashboard",
     "uid":  "9AJV_mnIk",
-    "version":  8,
+    "version":  9,
     "weekStart":  "",
     "gnetId":  19792,
     "x-upstream":  {
