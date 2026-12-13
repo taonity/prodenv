@@ -66,14 +66,15 @@ async function main() {
     write('prometheus.json', {
       global: {scrape_interval: '1s', evaluation_interval: '1s'},
       rule_files: ['/fixtures/bot-alerts.yml'],
-      scrape_configs: [{job_name: 'sinair-llm-bot-prod', static_configs: [{targets: ['metrics:8080']}]}],
+      scrape_configs: [{job_name: 'sinair-llm-bot-prod', fallback_scrape_protocol: 'PrometheusText0.0.4',
+        static_configs: [{targets: ['metrics:8080']}]}],
     });
-    const prometheus = start('prometheus', 'prom/prometheus:v2.47.1', ['--config.file=/fixtures/prometheus.json'],
+    const prometheus = start('prometheus', 'prom/prometheus:v3.13.7', ['--config.file=/fixtures/prometheus.json'],
       ['-p', '127.0.0.1::9090']);
     const prometheusUrl = endpoint(prometheus, 9090);
     await waitFor('Prometheus', () => request(prometheusUrl + '/api/v1/status/buildinfo').status === 'success');
 
-    const ntfy = start('ntfy', 'binwiederhier/ntfy:v2.26', ['serve'], ['-p', '127.0.0.1::80',
+    const ntfy = start('ntfy', 'binwiederhier/ntfy:v2.38.4', ['serve'], ['-p', '127.0.0.1::80',
       '--tmpfs', '/var/lib/ntfy:mode=1777', '-e', 'NTFY_AUTH_FILE=/var/lib/ntfy/auth.db',
       '-e', 'NTFY_AUTH_DEFAULT_ACCESS=deny-all', '-e', 'NTFY_CACHE_FILE=/var/lib/ntfy/cache.db']);
     const ntfyUrl = endpoint(ntfy, 80);
@@ -89,9 +90,10 @@ async function main() {
     fs.writeFileSync(botProvisioning, fs.readFileSync(botProvisioning, 'utf8')
       .replace('interval: 30s', 'interval: 10s').replace('group_interval: 1m', 'group_interval: 5s')
       .replace('sinair:chat_participation:warning[2m]', 'sinair:chat_participation:warning[30s]'));
-    const grafana = start('grafana', 'grafana/grafana:11.6.0', [], ['-p', '127.0.0.1::3000',
+    const grafanaImage = run('docker', ['build', '--quiet', path.join(root, 'logging/grafana')]).trim();
+    const grafana = start('grafana', grafanaImage, [], ['-p', '127.0.0.1::3000',
       '-e', 'GF_SECURITY_ADMIN_PASSWORD=fixture-alerting', '-e', 'GF_ANALYTICS_REPORTING_ENABLED=false',
-      '-e', 'GF_ANALYTICS_CHECK_FOR_UPDATES=false', '-e', 'GF_PLUGINS_PREINSTALL_DISABLED=true',
+      '-e', 'GF_ANALYTICS_CHECK_FOR_UPDATES=false', '-e', 'GF_PLUGINS_PREINSTALL_AUTO_UPDATE=false',
       '-e', 'GF_UNIFIED_ALERTING_ALERTMANAGER_CONFIG_POLL_INTERVAL=2s',
       '-e', `NTFY_TOKEN=${token}`, '-e', `WEB_SECURITY_NTFY_TOKEN=${token}`,
       '-v', `${directory}/provisioning:/etc/grafana/provisioning:ro`]);

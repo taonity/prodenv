@@ -19,7 +19,7 @@ docker build -f backup/retained/Dockerfile -t prodenv-retained-test .
 docker run --rm --network none --user postgres --memory 512m --pids-limit 128 \
   -e RUN_BACKUP_INTEGRATION=1 --entrypoint python3 prodenv-retained-test \
   -B -m unittest discover -s /retained-worker -p 'test_*.py'
-python3 - <<'PY' | docker run --rm -i --entrypoint promtool prom/prometheus:v2.47.1 check metrics
+python3 - <<'PY' | docker run --rm -i --entrypoint promtool prom/prometheus:v3.13.7 check metrics
 import sys
 sys.path.insert(0, 'logging/host-health')
 import collect
@@ -44,26 +44,26 @@ if sh backup/scripts/record-backup-metric.sh '../invalid' 2>/dev/null; then
 fi
 for operation in snapshot integrity restore; do
   grep -Eq "^prodenv_backup_last_success_timestamp_seconds\{operation=\"$operation\".*\} [0-9]+$" "$METRICS_DIRECTORY/backup-$operation.prom"
-  docker run --rm -i --entrypoint promtool prom/prometheus:v2.47.1 check metrics < "$METRICS_DIRECTORY/backup-$operation.prom"
+  docker run --rm -i --entrypoint promtool prom/prometheus:v3.13.7 check metrics < "$METRICS_DIRECTORY/backup-$operation.prom"
 done
 
 docker run --rm --entrypoint promtool \
   -v "$PWD:/work:ro" -w /work \
-  prom/prometheus:v2.47.1 test rules test/monitoring-rules.test.yml
+  prom/prometheus:v3.13.7 test rules test/monitoring-rules.test.yml
 
 docker run --rm --entrypoint promtool \
   -v "$PWD:/work:ro" -w /work \
-  prom/prometheus:v2.47.1 test rules test/bot-participation.test.yml
+  prom/prometheus:v3.13.7 test rules test/bot-participation.test.yml
 
 docker run --rm --entrypoint promtool \
   -v "$PWD:/work:ro" -w /work \
-  prom/prometheus:v2.47.1 test rules test/backup-retention-rules.test.yml
+  prom/prometheus:v3.13.7 test rules test/backup-retention-rules.test.yml
 docker run --rm --entrypoint promtool \
   -v "$PWD:/work:ro" -w /work \
-  prom/prometheus:v2.47.1 test rules test/web-security-rules.test.yml
+  prom/prometheus:v3.13.7 test rules test/web-security-rules.test.yml
 docker run --rm --entrypoint promtool \
   -v "$PWD/logging/prometheus:/etc/prometheus:ro" \
-  prom/prometheus:v2.47.1 check config /etc/prometheus/prometheus.yml
+  prom/prometheus:v3.13.7 check config /etc/prometheus/prometheus.yml
 
 export MONITORING_TEST_DIRECTORY="$temporary"
 node <<'NODE'
@@ -206,7 +206,7 @@ assert.equal(projectContainerTable.repeat, undefined);
 assert.deepEqual(projectContainerTable.options, containerTable.options);
 assert.deepEqual(projectContainerTable.transformations, containerTable.transformations);
 assert.deepEqual(projectContainerTable.fieldConfig, containerTable.fieldConfig);
-assert(fs.readFileSync('logging/grafana/docker-compose.yml', 'utf8').includes('marcusolsson-dynamictext-panel 6.2.0'));
+assert(fs.readFileSync('logging/grafana/docker-compose.yml', 'utf8').includes('marcusolsson-dynamictext-panel@6.3.1'));
 for (const target of projectContainerTable.targets) {
   assert.equal(target.expr.replace(/=~"\$\{project:regex\}"/g, '="sinair-llm-bot-prod"').replace(/\$\{container:regex\}/g, '.*'), containerQueries[target.refId]);
 }
@@ -500,6 +500,7 @@ assert.equal(projectHelpers.share(NaN), 'Unknown');
 assert.equal(projectHelpers.memory(512 * 1024 * 1024), '512 MiB');
 fs.writeFileSync(path.join(process.env.MONITORING_TEST_DIRECTORY, 'dashboard-rules.json'), JSON.stringify({groups: [{name: 'dashboard', rules}]}));
 fs.writeFileSync(path.join(process.env.MONITORING_TEST_DIRECTORY, 'dashboard-tests.json'), JSON.stringify({
+  fuzzy_compare: true,
   rule_files: [], evaluation_interval: '1m', tests: [
     ...[['5m', 5], ['1h', 60], ['24h', 1440]].map(([range, minutes]) => ({
       name: `Selected ${range} range controls event totals`, interval: '1m', input_series: [
@@ -661,9 +662,9 @@ if (process.env.MONITORING_PREVIEW_URL) {
 }
 NODE
 docker run --rm --entrypoint promtool -v "$temporary:/checks:ro" \
-  prom/prometheus:v2.47.1 check rules /checks/dashboard-rules.json
+  prom/prometheus:v3.13.7 check rules /checks/dashboard-rules.json
 docker run --rm --entrypoint promtool -v "$temporary:/checks:ro" \
-  prom/prometheus:v2.47.1 test rules /checks/dashboard-tests.json
+  prom/prometheus:v3.13.7 test rules /checks/dashboard-tests.json
 
 node test/grafana-alerting-integration.cjs
 

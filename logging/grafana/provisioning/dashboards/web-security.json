@@ -116,7 +116,7 @@
       "description": "Server-wide collector health, independent of site/source filters. Zero means scrape failure; a missing series is unknown. Heartbeat and parser stall alerts cover services that are running but not processing logs.",
       "fieldConfig": {"defaults": {"min": 0, "max": 1, "decimals": 0, "color": {"mode": "palette-classic"}}, "overrides": []},
       "options": {"legend": {"displayMode": "table", "placement": "bottom", "calcs": ["lastNotNull"]}, "tooltip": {"mode": "multi", "sort": "desc"}},
-      "targets": [{"refId": "A", "expr": "up{job=~\"crowdsec|promtail|loki\"}", "legendFormat": "{{job}}", "range": true}]
+      "targets": [{"refId": "A", "expr": "up{job=~\"crowdsec|alloy|loki\"}", "legendFormat": "{{job}}", "range": true}]
     },
     {
       "id": 13, "type": "timeseries", "title": "Response latency / p95", "gridPos": {"x": 12, "y": 33, "w": 12, "h": 8},

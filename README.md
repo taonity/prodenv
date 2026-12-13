@@ -9,7 +9,7 @@ This repository contains a production environment for Docker applications, inclu
 - **Logging and monitoring**
   - [Grafana](https://hub.docker.com/r/grafana/grafana) — log and metrics dashboards
   - [Loki](https://hub.docker.com/r/grafana/loki) — log aggregation
-  - [Promtail](https://hub.docker.com/r/grafana/promtail) — collects and forwards logs to Loki
+  - [Grafana Alloy](https://grafana.com/docs/alloy/latest/) — collects and forwards logs to Loki
   - [Prometheus](https://hub.docker.com/r/prom/prometheus) — monitoring and metrics
   - [Node Exporter](https://hub.docker.com/r/prom/node-exporter) — host metrics exporter
   - [MinIO](https://hub.docker.com/r/minio/minio) — object storage for logs

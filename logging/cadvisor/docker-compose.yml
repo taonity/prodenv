@@ -1,6 +1,8 @@
 services:
   cadvisor:
-    image: ghcr.io/google/cadvisor:v0.60.6
+    # Pick up Alpine's zlib fix for CVE-2026-4738 in the cAdvisor image.
+    # Pin the upstream cAdvisor image once it ships zlib 1.4-r0 or later.
+    build: .
     restart: unless-stopped
     privileged: true
     volumes:

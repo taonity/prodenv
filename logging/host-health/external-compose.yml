@@ -1,6 +1,6 @@
 services:
   external-probe:
-    image: prom/blackbox-exporter:v0.27.0
+    image: prom/blackbox-exporter:v0.30.0
     restart: unless-stopped
     cpus: 0.25
     mem_limit: 64m

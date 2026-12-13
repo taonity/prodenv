@@ -34,7 +34,7 @@ printf '%s\n' \
 
 docker compose up -d --quiet-pull
 
-compose_project_service_list=("portainer" "minio" "docker-webhook" "loki" "promtail" "grafana" "backrest" "node-exporter" "prometheus")
+compose_project_service_list=("portainer" "minio" "docker-webhook" "loki" "alloy" "grafana" "backrest" "node-exporter" "prometheus")
 
 for service in "${compose_project_service_list[@]}"; do
     container_id="$(docker compose ps -q "$service")"

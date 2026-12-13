@@ -7,7 +7,7 @@ tests:
     input_series:
       - series: up{job="crowdsec"}
         values: '1+0x30'
-      - series: up{job="promtail"}
+      - series: up{job="alloy"}
         values: '1+0x30'
       - series: up{job="loki"}
         values: '1+0x30'
@@ -72,4 +72,22 @@ tests:
           - labels: '{alertname="WebSecurityAlertExportFailing"}'
             value: 1
           - labels: '{alertname="WebSecurityRepeatedDetections"}'
+            value: 1
+  - name: Alloy delivery drops and repeated retries are visible
+    interval: 1m
+    input_series:
+      - series: loki_write_dropped_entries_total{job="alloy"}
+        values: '0+0x10 1+1x19'
+      - series: loki_write_batch_retries_total{job="alloy"}
+        values: '0+2x10 20+0x19'
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="WebSecurityLogDeliveryFailing",alertstate="firing"})
+        eval_time: 10m
+        exp_samples:
+          - labels: '{}'
+            value: 1
+      - expr: count(ALERTS{alertname="WebSecurityLogDeliveryFailing",alertstate="firing"})
+        eval_time: 20m
+        exp_samples:
+          - labels: '{}'
             value: 1

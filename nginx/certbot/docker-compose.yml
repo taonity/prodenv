@@ -1,6 +1,8 @@
 services:
   certbot:
-    image: certbot/dns-cloudflare:v5.6.0
+    # Pick up Alpine's zlib fix for CVE-2026-4738 in the DNS Cloudflare image.
+    # Pin the upstream Certbot DNS Cloudflare image once it ships zlib 1.4-r0 or later.
+    build: .
     restart: "no"
     volumes:
       - ./../data/certbot/letsencrypt:/etc/letsencrypt

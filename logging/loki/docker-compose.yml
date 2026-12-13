@@ -1,9 +1,10 @@
 services:
   loki:
-    image: grafana/loki:3.7.9
+    image: grafana/loki:3.7.11
     restart: unless-stopped
     volumes:
       - ./configs:/etc/loki
+      - loki-data:/loki
     command: "-config.file=/etc/loki/config.yaml -config.expand-env=true"
     env_file:
      - ../.env

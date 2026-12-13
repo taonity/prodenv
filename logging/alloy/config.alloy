@@ -1,0 +1,125 @@
+discovery.docker "containers" {
+	host             = "unix:///var/run/docker.sock"
+	refresh_interval = "5s"
+}
+
+loki.process "containers" {
+	forward_to = [loki.write.local.receiver]
+
+	stage.match {
+		selector = "{container=\"nginx\"} |= \"\\\"event\\\":\\\"nginx_access\\\"\""
+
+		stage.json {
+			expressions = {
+				bytes    = "bytes",
+				duration = "duration",
+				path     = "path",
+				site     = "site",
+				status   = "status",
+				upstream = "upstream",
+			}
+		}
+
+		stage.template {
+			source   = "outcome"
+			template = "{{ if .upstream }}upstream{{ else if eq (printf \"%v\" .status) \"444\" }}edge_rejected{{ else }}edge_response{{ end }}"
+		}
+
+		stage.static_labels {
+			values = {
+				security = "web",
+			}
+		}
+
+		stage.labels {
+			values = {
+				outcome = null,
+				site    = null,
+				status  = null,
+			}
+		}
+
+		stage.metrics {
+			metric.histogram {
+				name              = "duration_seconds"
+				description       = "Nginx request duration"
+				source            = "duration"
+				prefix            = "nginx_security_"
+				max_idle_duration = "24h"
+				buckets           = [0.1, 0.5, 1, 5]
+			}
+
+			metric.counter {
+				name              = "requests_total"
+				description       = "Observed Nginx access events"
+				prefix            = "nginx_security_"
+				max_idle_duration = "24h"
+				action            = "inc"
+				match_all         = true
+			}
+
+			metric.counter {
+				name              = "response_bytes_total"
+				description       = "Response bytes in observed Nginx events"
+				source            = "bytes"
+				prefix            = "nginx_security_"
+				max_idle_duration = "24h"
+				action            = "add"
+			}
+		}
+	}
+
+	stage.match {
+		selector = "{service=\"crowdsec\"}"
+
+		stage.static_labels {
+			values = {
+				security = "detection",
+			}
+		}
+
+		stage.match {
+			selector = "{service=\"crowdsec\"} |~ \"HTTP server returned non 200|level=error.*(http-plugin|notification)|level=fatal.*(http-plugin|notification)\""
+
+			stage.metrics {
+				metric.counter {
+					name              = "notification_errors_total"
+					description       = "Native CrowdSec alert export failures"
+					prefix            = "crowdsec_"
+					max_idle_duration = "24h"
+					action            = "inc"
+					match_all         = true
+				}
+			}
+		}
+	}
+}
+
+discovery.relabel "containers" {
+	targets = []
+
+	rule {
+		source_labels = ["__meta_docker_container_name"]
+		regex         = "/(.*)"
+		target_label  = "container"
+	}
+
+	rule {
+		source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
+		target_label  = "service"
+	}
+}
+
+loki.source.docker "containers" {
+	host          = "unix:///var/run/docker.sock"
+	targets       = discovery.docker.containers.targets
+	forward_to    = [loki.process.containers.receiver]
+	relabel_rules = discovery.relabel.containers.rules
+}
+
+loki.write "local" {
+	endpoint {
+		url       = "http://loki:3100/loki/api/v1/push"
+		tenant_id = "tenant1"
+	}
+}

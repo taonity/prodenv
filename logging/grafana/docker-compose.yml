@@ -1,19 +1,22 @@
 services:
   grafana:
-    image: grafana/grafana:11.6.16
+    # Pick up Alpine's zlib fix for CVE-2026-4738 in the Grafana image.
+    # Pin the upstream Grafana Alpine image once it ships zlib 1.4-r0 or later.
+    build: .
     restart: unless-stopped
     env_file:
       - ../.env
     environment:
       - GF_SERVER_ROOT_URL=https://grafana.taonity.org
       - GF_SERVER_DOMAIN=grafana.taonity.org
-      - GF_INSTALL_PLUGINS=grafana-lokiexplore-app 1.0.37,marcusolsson-dynamictext-panel 6.2.0
-      - GF_PLUGINS_PREINSTALL_DISABLED=true
+      - GF_PLUGINS_PREINSTALL_SYNC=grafana-lokiexplore-app@3.4.0,marcusolsson-dynamictext-panel@6.3.1
+      - GF_PLUGINS_PREINSTALL_AUTO_UPDATE=false
       - GF_PLUGINS_PLUGIN_ADMIN_ENABLED=false
       - GF_AUTH_ANONYMOUS_ENABLED=false
       - GF_USERS_ALLOW_SIGN_UP=false
     volumes:
       - ./provisioning:/etc/grafana/provisioning
+      - grafana-data:/var/lib/grafana
     healthcheck:
       test: [ "CMD-SHELL", "wget --no-verbose --tries=1 --spider http://localhost:3000/api/health || exit 1" ]
       interval: 10s

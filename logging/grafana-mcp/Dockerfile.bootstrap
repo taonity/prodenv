@@ -1,6 +1,6 @@
-FROM alpine:3.22
+FROM alpine:3.24
 
-RUN apk add --no-cache curl jq
+RUN apk upgrade --no-cache && apk add --no-cache curl jq
 
 COPY bootstrap.sh /usr/local/bin/bootstrap.sh
 

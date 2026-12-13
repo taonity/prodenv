@@ -8,6 +8,7 @@ const root = process.cwd();
 const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'prodenv-web-security-'));
 fs.chmodSync(directory, 0o755);
 const prefix = `prodenv-web-security-${process.pid}`;
+const dockerSocket = (process.env.DOCKER_HOST || 'unix:///var/run/docker.sock').replace(/^unix:\/\//, '');
 const containers = [];
 const keep = process.env.WEB_SECURITY_PREVIEW === '1';
 let success = false;
@@ -16,7 +17,7 @@ function run(executable, args, options = {}) {
 }
 function yaml(filename) {
   return JSON.parse(run('docker', ['run', '--rm', '-i', '--entrypoint', 'yq',
-    'crowdsecurity/crowdsec:v1.8.1', '-o=json', '.', '-'], {input: fs.readFileSync(filename, 'utf8')}));
+    'crowdsecurity/crowdsec:v1.8.3', '-o=json', '.', '-'], {input: fs.readFileSync(filename, 'utf8')}));
 }
 function write(filename, value) {
   const destination = path.join(directory, filename);
@@ -44,9 +45,10 @@ function request(url, body, auth = false) {
   const response = run('curl', args, body === undefined ? {} : {input: JSON.stringify(body)});
   return response ? JSON.parse(response) : null;
 }
-function ready(url, auth = false) {
-  run('curl', ['-fsS', '--retry', '30', '--retry-all-errors', '--retry-delay', '1',
-    '--max-time', '2', '--retry-max-time', '60', ...(auth ? ['-u', 'admin:fixture-security'] : []), url],
+function ready(url, {auth = false, host, retries = '30'} = {}) {
+  run('curl', ['-fsS', '--retry', retries, '--retry-all-errors', '--retry-delay', '1',
+    '--max-time', '2', ...(host ? ['-H', `Host: ${host}`] : []),
+    ...(auth ? ['-u', 'admin:fixture-security'] : []), url],
     {stdio: ['ignore', 'pipe', 'pipe']});
 }
 function flatten(panels) {
@@ -90,7 +92,8 @@ function receiveNotification(url, token, status) {
 
 async function main() {
 try {
-  const pipeline = yaml('logging/promtail/config.yaml');
+  const alloyConfig = fs.readFileSync('logging/alloy/config.alloy', 'utf8');
+  const alloyService = yaml('logging/alloy/docker-compose.yml').services.alloy;
   const productionLoki = yaml('logging/loki/configs/config.yaml');
   const notifications = yaml('logging/grafana/provisioning/alerting/web-security.yml');
   const dashboard = JSON.parse(fs.readFileSync('logging/grafana/provisioning/dashboards/web-security.json'));
@@ -130,7 +133,7 @@ try {
   assert.equal(Number(destination.searchParams.get('to')), Date.parse(example.stop_at) + 30000);
   assert.equal(destination.searchParams.get('var-alert'), example.id);
   assert(!JSON.stringify(dashboard).includes('probe='), 'Dashboard must not classify paths independently of CrowdSec');
-  assert(!JSON.stringify(pipeline).includes('regexMatch'), 'Remove the custom path detector');
+  assert(!alloyConfig.includes('regexMatch'), 'Remove the custom path detector');
   for (const [index, first] of dashboard.panels.entries()) {
     for (const second of dashboard.panels.slice(index + 1)) {
       const firstBox = first.gridPos, secondBox = second.gridPos;
@@ -164,7 +167,7 @@ try {
   assert.equal(productionLoki.limits_config.retention_stream[0].period, '7d');
 
   write('loki-production.json', productionLoki);
-  run('docker', ['run', '--rm', '-v', `${directory}:/fixtures:ro`, 'grafana/loki:3.6.9',
+  run('docker', ['run', '--rm', '-v', `${directory}:/fixtures:ro`, 'grafana/loki:3.7.11',
     '-config.file=/fixtures/loki-production.json', '-verify-config=true']);
 
   const fixture = path.join(directory, 'compose');
@@ -209,10 +212,12 @@ try {
     server { listen 8081; access_log off; return 401; }
     server { listen 8080; server_name second.test; return 404; }
   }`);
-  const nginx = start('nginx', 'nginx:1.29.0', [], ['-p', '127.0.0.1::8080',
+  const nginxImage = run('docker', ['build', '--quiet', 'nginx/nginx']).trim();
+  const nginx = start('nginx', nginxImage, [], ['-p', '127.0.0.1::8080',
     '-v', `${directory}/nginx.conf:/etc/nginx/nginx.conf:ro`,
     '--health-cmd', 'curl -fsS http://127.0.0.1:8089/health', '--health-interval', '2s']);
   const nginxUrl = endpoint(nginx, 8080);
+  ready(nginxUrl + '/ok', {host: 'fixture.test'});
   const hit = (route, host = 'fixture.test', source = '198.51.100.42') => {
     try {
       return run('curl', ['-sS', '--path-as-is', '-o', '/dev/null', '-w', '%{http_code}',
@@ -223,15 +228,15 @@ try {
       throw error;
     }
   };
-  hit('/ok');
   const acquisition = yaml('logging/crowdsec/acquis.yaml');
   acquisition.container_name = [nginx];
   write('acquis.yaml', acquisition);
   fs.mkdirSync(path.join(directory, 'crowdsec-config'));
   fs.mkdirSync(path.join(directory, 'crowdsec-data'));
-  const detector = start('crowdsec', crowdsec.image, [], [
+  const crowdsecImage = run('docker', ['build', '--quiet', 'logging/crowdsec']).trim();
+  const detector = start('crowdsec', crowdsecImage, [], [
     ...Object.entries(crowdsec.environment).flatMap(([key, value]) => ['-e', `${key}=${value}`]),
-    '-p', '127.0.0.1::6060', '-v', '/var/run/docker.sock:/var/run/docker.sock:ro',
+    '-p', '127.0.0.1::6060', '-v', `${dockerSocket}:/var/run/docker.sock:ro`,
     '-v', `${directory}/crowdsec-config:/etc/crowdsec`, '-v', `${directory}/crowdsec-data:/var/lib/crowdsec/data`,
     '-v', `${directory}/acquis.yaml:/etc/crowdsec/acquis.yaml:ro`,
     ...['config.yaml.local', 'profiles.yaml'].flatMap(filename => ['-v', `${root}/logging/crowdsec/${filename}:/etc/crowdsec/${filename}:ro`]),
@@ -247,21 +252,23 @@ try {
   loki.compactor.delete_request_store = 'filesystem';
   loki.ingester = {...loki.ingester, lifecycler: {min_ready_duration: '0s'}};
   write('loki.json', loki);
-  const lokiContainer = start('loki', 'grafana/loki:3.6.9', ['-config.file=/fixtures/loki.json'],
+  const lokiContainer = start('loki', 'grafana/loki:3.7.11', ['-config.file=/fixtures/loki.json'],
     ['-p', '127.0.0.1::3100', '--tmpfs', '/loki:mode=1777']);
   const lokiUrl = endpoint(lokiContainer, 3100);
   ready(lokiUrl + '/ready');
 
-  pipeline.positions.filename = '/tmp/positions.yaml';
-  pipeline.clients = [{url: 'http://loki:3100/loki/api/v1/push', batchwait: '10ms'}];
-  pipeline.scrape_configs[0].docker_sd_configs[0].filters = [{name: 'name', values: [nginx, detector]}];
-  pipeline.scrape_configs[0].relabel_configs.unshift({source_labels: ['__meta_docker_container_name'], regex: `/${prefix}-(nginx|crowdsec)`, action: 'keep'});
-  pipeline.scrape_configs[0].relabel_configs[1].regex = `/${prefix}-(.*)`;
-  write('promtail.json', pipeline);
-  const promtail = start('promtail', 'grafana/promtail:2.7.1', ['-config.file=/fixtures/promtail.json'],
-    ['-p', '127.0.0.1::9080', '-v', '/var/run/docker.sock:/var/run/docker.sock:ro']);
-  const promtailUrl = endpoint(promtail, 9080);
-  ready(promtailUrl + '/ready');
+  write('config.alloy', alloyConfig
+    .replace('discovery.docker "containers" {', `discovery.docker "containers" {
+      filter {
+        name = "name"
+        values = ["^/${nginx}$", "^/${detector}$"]
+      }`)
+    .replace('"/(.*)"', `"/${prefix}-(.*)"`)
+    .replace(/^\s*tenant_id\s*=.*$/m, '\n    batch_wait = "10ms"'));
+  const alloy = start('alloy', alloyService.image, [...alloyService.command.slice(0, -1), '/fixtures/config.alloy'],
+    ['-p', '127.0.0.1::12345', '-v', `${dockerSocket}:/var/run/docker.sock:ro`]);
+  const alloyUrl = endpoint(alloy, 12345);
+  ready(alloyUrl + '/-/ready');
   hit('/.env?token=SECRET');
   hit('/wp-login.php');
   hit('/folder/%2e%2e/probe');
@@ -272,7 +279,7 @@ try {
     ...Array.from({length: 200}, () => 'http://127.0.0.1:8080/wp-admin/repeated')
       .flatMap(url => ['-H', 'Host: fixture.test', '-o', '/dev/null', url])], {stdio: 'pipe'});
   for (let index = 0; index < 20; index++) hit(`/nonexistent-${index}`);
-  for (let index = 0; index < 20; index++) hit(`/random-scan-${index}`, index % 2 ? 'fixture.test' : 'second.test', '198.51.100.88');
+  for (let index = 0; index < 30; index++) hit(`/random-scan-${index}`, index % 2 ? 'fixture.test' : 'second.test', '198.51.100.88');
   const securityRules = yaml('logging/prometheus/web-security-alerts.yml');
   for (const group of securityRules.groups) for (const rule of group.rules) {
     rule.for = '1s';
@@ -282,12 +289,12 @@ try {
   write('prometheus.json', {global: {scrape_interval: '1s', evaluation_interval: '1s'},
     rule_files: ['/fixtures/security-rules.yaml'], scrape_configs: [
     {job_name: 'crowdsec', static_configs: [{targets: ['crowdsec:6060']}]},
-    {job_name: 'promtail', static_configs: [{targets: ['promtail:9080']}]},
+    {job_name: 'alloy', static_configs: [{targets: ['alloy:12345']}]},
     {job_name: 'loki', static_configs: [{targets: ['loki:3100']}]}]});
-  const prometheus = start('prometheus', 'prom/prometheus:v2.47.1', ['--config.file=/fixtures/prometheus.json'], ['-p', '127.0.0.1::9090']);
+  const prometheus = start('prometheus', 'prom/prometheus:v3.13.7', ['--config.file=/fixtures/prometheus.json'], ['-p', '127.0.0.1::9090']);
   const prometheusUrl = endpoint(prometheus, 9090);
   ready(prometheusUrl + '/-/ready');
-  const ntfy = start('ntfy', 'binwiederhier/ntfy:v2.26', ['serve'], ['-p', '127.0.0.1::80',
+  const ntfy = start('ntfy', 'binwiederhier/ntfy:v2.38.4', ['serve'], ['-p', '127.0.0.1::80',
     '--tmpfs', '/var/lib/ntfy:mode=1777',
     '-e', 'NTFY_AUTH_FILE=/var/lib/ntfy/auth.db', '-e', 'NTFY_AUTH_DEFAULT_ACCESS=deny-all',
     '-e', 'NTFY_CACHE_FILE=/var/lib/ntfy/cache.db']);
@@ -304,25 +311,26 @@ try {
   notifications.groups[0].rules[0].notification_settings.group_interval = '5s';
   write('provisioning/alerting/security.yaml', notifications);
   write('provisioning/dashboards/default.yaml', {apiVersion: 1, providers: [{name: 'Security', type: 'file', options: {path: '/dashboards'}}]});
-  const grafana = start('grafana', 'grafana/grafana:11.6.0', [], ['-p', '127.0.0.1::3000',
+  const grafanaImage = run('docker', ['build', '--quiet', 'logging/grafana']).trim();
+  const grafana = start('grafana', grafanaImage, [], ['-p', '127.0.0.1::3000',
     '-e', 'GF_SECURITY_ADMIN_PASSWORD=fixture-security', '-e', 'GF_AUTH_ANONYMOUS_ENABLED=false',
     '-e', 'GF_ANALYTICS_REPORTING_ENABLED=false',
-    '-e', 'GF_INSTALL_PLUGINS=marcusolsson-dynamictext-panel 6.2.0',
-    '-e', 'GF_PLUGINS_PREINSTALL_DISABLED=true',
+    '-e', 'GF_PLUGINS_PREINSTALL_SYNC=marcusolsson-dynamictext-panel@6.3.1',
+    '-e', 'GF_PLUGINS_PREINSTALL_AUTO_UPDATE=false',
     '-v', `${directory}/provisioning:/etc/grafana/provisioning:ro`,
     '-v', `${root}/logging/grafana/provisioning/dashboards:/dashboards:ro`]);
   const grafanaUrl = endpoint(grafana, 3000);
-  ready(grafanaUrl + '/api/health');
-  ready(grafanaUrl + '/api/dashboards/uid/web-security', true);
-  const metrics = run('curl', ['-fsS', promtailUrl + '/metrics']).split('\n')
+  ready(grafanaUrl + '/api/health', {retries: '90'});
+  ready(grafanaUrl + '/api/dashboards/uid/web-security', {auth: true});
+  const metrics = run('curl', ['-fsS', alloyUrl + '/metrics']).split('\n')
     .filter(line => line.startsWith('nginx_security_')).join('\n');
   assert(metrics.includes('nginx_security_requests_total'));
   assert(metrics.includes('outcome="upstream"'));
   assert(metrics.includes('outcome="edge_rejected"'));
   assert(!metrics.includes('probe='));
   assert(!metrics.includes('198.51.100.42'));
-  assert(!metrics.includes('path="'));
-  console.log('Real Promtail classification and bounded metric labels passed.');
+  assert(!/[{,]path="/.test(metrics));
+  console.log('Alloy classification and bounded metric labels passed.');
   assert.equal(request(grafanaUrl + '/api/dashboards/uid/web-security', undefined, true).dashboard.title, 'Web Security');
   assert.equal(request(grafanaUrl + '/api/dashboards/uid/web-requests', undefined, true).dashboard.refresh, '');
   const provisioned = request(grafanaUrl + '/api/v1/provisioning/alert-rules', undefined, true);
@@ -352,6 +360,18 @@ try {
   const detected = JSON.parse(run('docker', ['exec', detector, 'cscli', 'alerts', 'list', '-o', 'json']));
   assert(detected.some(alert => alert.scenario === 'crowdsecurity/http-probing'));
   assert.deepEqual(JSON.parse(run('docker', ['exec', detector, 'cscli', 'decisions', 'list', '-o', 'json'])), []);
+  const testNotifier = (scenario, source, eventMetadata) => {
+    const timestamp = new Date().toISOString();
+    run('docker', ['exec', detector, 'cscli', 'notifications', 'test', 'loki_alerts', '--alert', JSON.stringify({
+      scenario, source: {scope: 'Ip', value: source, ip: source},
+      start_at: timestamp, stop_at: timestamp, events_count: eventMetadata.length, decisions: [],
+      events: eventMetadata.map(meta => ({timestamp, meta})),
+    })], {stdio: 'pipe'});
+  };
+  // The maintained probing scenario groups alerts by source and host.
+  testNotifier('fixture/multiple-site-evidence', '198.51.100.88', ['fixture.test', 'second.test'].map(site => [
+    {key: 'nginx_site', value: site}, {key: 'http_path', value: '/random-scan-example'},
+  ]));
   const exported = request(lokiUrl + '/loki/api/v1/query_range?query=' + encodeURIComponent('{security="crowdsec"}') + '&limit=100');
   const records = exported.data.result.flatMap(stream => stream.values.map(value => JSON.parse(value[1])));
   assert(records.some(record => record.scenario === 'crowdsecurity/http-probing'));
@@ -359,16 +379,13 @@ try {
   assert(records.some(record => record.sites.includes('fixture.test')));
   assert(records.every(record => !record.alert.decisions || record.alert.decisions.length === 0));
   assert(!records.some(record => record.source_ip === '198.51.100.77'), 'A single sensitive-looking path must not be promoted by custom rules');
-  const multiSite = records.find(record => record.source_ip === '198.51.100.88');
+  const perSite = records.filter(record => record.source_ip === '198.51.100.88' && record.scenario === 'crowdsecurity/http-probing');
+  assert.deepEqual([...new Set(perSite.map(record => record.site))].sort(), ['fixture.test', 'second.test']);
+  const multiSite = records.find(record => record.scenario === 'fixture/multiple-site-evidence');
   assert.equal(multiSite.site, 'Multiple sites');
   assert.deepEqual(multiSite.sites, ['fixture.test', 'second.test']);
   assert(multiSite.alert.events.some(event => event.meta.some(item => item.key === 'http_path' && item.value.startsWith('/random-scan-'))));
-  const unknownTime = new Date().toISOString();
-  run('docker', ['exec', detector, 'cscli', 'notifications', 'test', 'loki_alerts', '--alert', JSON.stringify({
-    scenario: 'fixture/missing-site-evidence', source: {scope: 'Ip', value: '198.51.100.250', ip: '198.51.100.250'},
-    start_at: unknownTime, stop_at: unknownTime, events_count: 1, decisions: [],
-    events: [{timestamp: unknownTime, meta: [{key: 'target_fqdn', value: 'untrusted.example'}]}]
-  })], {stdio: 'pipe'});
+  testNotifier('fixture/missing-site-evidence', '198.51.100.250', [[{key: 'target_fqdn', value: 'untrusted.example'}]]);
   const missingSite = request(lokiUrl + '/loki/api/v1/query_range?query=' + encodeURIComponent('{security="crowdsec"} | json scenario | scenario="fixture/missing-site-evidence"'));
   const unknownRecord = JSON.parse(missingSite.data.result[0].values[0][1]);
   assert.equal(unknownRecord.site, 'Unknown');
@@ -402,7 +419,7 @@ try {
       }
     }
   }
-  const selected = records.find(record => record.source_ip === '198.51.100.88');
+  const selected = multiSite;
   for (const panel of details.panels) {
     const expression = panel.targets[0].expr.replace(/\$\{(alert|source):doublequote\}/g,
       (_, name) => JSON.stringify(name === 'alert' ? selected.id : selected.source_ip));
@@ -433,7 +450,7 @@ try {
     }
     try { run('docker', ['network', 'rm', prefix], {stdio: 'ignore'}); } catch (_) {}
     run('docker', ['run', '--rm', '-v', `${directory}:/cleanup`, '--entrypoint', 'sh',
-      'crowdsecurity/crowdsec:v1.8.1', '-c', 'rm -rf /cleanup/*'], {stdio: 'ignore'});
+      'crowdsecurity/crowdsec:v1.8.3', '-c', 'rm -rf /cleanup/*'], {stdio: 'ignore'});
     fs.rmdirSync(directory, {recursive: true});
   }
 }

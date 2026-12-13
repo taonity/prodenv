@@ -1,6 +1,8 @@
 services:
   nginx:
-    image: nginx:1.30.9
+    # Pick up Alpine's zlib fix for CVE-2026-4738 in the Nginx image.
+    # Pin the official Nginx Alpine image once it ships zlib 1.4-r0 or later.
+    build: .
     container_name: nginx
     volumes:
       - ./nginx.conf:/etc/nginx/nginx.conf:ro

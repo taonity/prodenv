@@ -1,6 +1,11 @@
 global:
   scrape_interval: 15s
 
+storage:
+  tsdb:
+    retention:
+      time: 30d
+
 rule_files:
   - /etc/prometheus/backup-retention-alerts.yml
   - /etc/prometheus/resource-alerts.yml
@@ -17,9 +22,9 @@ scrape_configs:
     static_configs:
       - targets: ['crowdsec:6060']
 
-  - job_name: promtail
+  - job_name: alloy
     static_configs:
-      - targets: ['promtail:9080']
+      - targets: ['alloy:12345']
 
   - job_name: external-health
     scrape_interval: 1m
@@ -55,11 +60,13 @@ scrape_configs:
       - targets: ['cadvisor:8080']
 
   - job_name: "artist-insight-service-prod"
+    fallback_scrape_protocol: PrometheusText0.0.4
     metrics_path: "/actuator/prometheus"
     static_configs:
       - targets: ["artist-insight-service-prod-app:8080"]
 
   - job_name: "sinair-llm-bot-prod"
+    fallback_scrape_protocol: PrometheusText0.0.4
     metrics_path: "/actuator/prometheus"
     static_configs:
       - targets: ["sinair-llm-bot-prod-backend:8080"]

@@ -44,7 +44,7 @@ function compose(files, extra = [], environment = {}, directory = fixture, proje
 function checkPrometheus(args, options = {}) {
   return promtool ? run(promtool, args, options) : run('docker', [
     'run', '--rm', '--entrypoint', 'promtool', '-v', `${root}:${root}:ro`, '-v', `${temporary}:${temporary}:ro`,
-    '-w', root, 'prom/prometheus:v2.47.1', ...args,
+    '-w', root, 'prom/prometheus:v3.13.7', ...args,
   ], options);
 }
 

@@ -25,10 +25,10 @@ services:
       minio:
         condition: service_healthy
 
-  promtail:
+  alloy:
     extends:
-      file: logging/promtail/docker-compose.yml
-      service: promtail
+      file: logging/alloy/docker-compose.yml
+      service: alloy
     cpus: 0.50
     mem_limit: 128m
     memswap_limit: 192m
@@ -117,7 +117,7 @@ services:
     depends_on:
       loki:
         condition: service_healthy
-      promtail:
+      alloy:
         condition: service_started
       prometheus:
         condition: service_started
@@ -318,7 +318,9 @@ volumes:
   vulnerability-reports:
   crowdsec-config:
   crowdsec-data:
-  promtail-positions:
+  alloy-data:
+  grafana-data:
+  loki-data:
   backrest-data:
   backrest-config:
   backrest-cache:

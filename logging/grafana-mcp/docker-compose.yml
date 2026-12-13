@@ -12,7 +12,7 @@ services:
     restart: "no"
 
   grafana-mcp:
-    image: grafana/mcp-grafana:1.0.0
+    image: grafana/mcp-grafana:2.8.0
     restart: unless-stopped
     command:
       - --transport
@@ -21,6 +21,7 @@ services:
       - 0.0.0.0:8000
       - --allowed-hosts
       - grafana-mcp:8000,127.0.0.1:18000
+      - --usage-stats=disabled
       - --disable-write
       - --enabled-tools
       - loki

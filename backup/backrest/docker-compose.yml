@@ -35,7 +35,11 @@ services:
       start_period: 30s
 
   backrest-bootstrap:
-    image: python:3.13.7-alpine3.22
+    # Pick up Alpine's zlib fix for CVE-2026-4738 in the bootstrap image.
+    # Pin the upstream Python Alpine image once it ships zlib 1.4-r0 or later.
+    build:
+      context: .
+      dockerfile: Dockerfile.bootstrap
     restart: "no"
     command: ["python", "/bootstrap/bootstrap.py"]
     env_file:
@@ -57,7 +61,7 @@ services:
         condition: service_healthy
 
   backrest-restore-db:
-    image: postgres:16-alpine
+    image: postgres:16.16-alpine
     restart: unless-stopped
     environment:
       POSTGRES_PASSWORD: restore-validation-only

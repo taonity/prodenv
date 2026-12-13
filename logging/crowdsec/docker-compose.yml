@@ -1,6 +1,8 @@
 services:
   crowdsec:
-    image: crowdsecurity/crowdsec:v1.8.3
+    # Pick up Alpine's zlib fix for CVE-2026-4738 in the CrowdSec image.
+    # Pin the upstream CrowdSec image once it ships zlib 1.4-r0 or later.
+    build: .
     restart: unless-stopped
     environment:
       COLLECTIONS: crowdsecurity/nginx

@@ -19,7 +19,7 @@ jobs:
             -B -m unittest discover -s /retained-worker -p 'test_*.py'
           python3 -B -m unittest discover -s backup/backrest -p 'test_*.py'
           docker run --rm --entrypoint promtool -v "$PWD:/work:ro" -w /work \
-            prom/prometheus:v2.47.1 test rules test/backup-retention-rules.test.yml
+            prom/prometheus:v3.13.7 test rules test/backup-retention-rules.test.yml
   test:
     runs-on: ubuntu-22.04
     steps:
@@ -29,7 +29,7 @@ jobs:
         run: python3 -m unittest discover -s logging/vulnerability-scan -p 'test_*.py'
 
       - name: Test participation warning transitions and daily limit
-        run: docker run --rm --entrypoint promtool -v "$PWD:/work:ro" -w /work prom/prometheus:v2.47.1 test rules test/bot-participation.test.yml
+        run: docker run --rm --entrypoint promtool -v "$PWD:/work:ro" -w /work prom/prometheus:v3.13.7 test rules test/bot-participation.test.yml
 
       - name: Run Tests
         working-directory: ./test

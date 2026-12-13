@@ -33,8 +33,9 @@ server { listen 8081; access_log off; return 418; }
 }
 `);
 NODE
+nginx_image="$(docker build --quiet nginx/nginx)"
 docker run -d --name "$container" -p 127.0.0.1::8080 \
-  -v "$temporary/nginx.conf:/etc/nginx/nginx.conf:ro" nginx:1.29.0 >/dev/null
+  -v "$temporary/nginx.conf:/etc/nginx/nginx.conf:ro" "$nginx_image" >/dev/null
 docker exec "$container" nginx -t
 port="$(docker port "$container" 8080/tcp | cut -d: -f2)"
 for path in '/ok?token=SECRET' '/deny' '/.env' '/upstream' '/missing.js' '/quote%22path'; do
@@ -68,8 +69,9 @@ crowdsec_mounts=(
   -v "$PWD/logging/crowdsec/nginx-json.yaml:/etc/crowdsec/parsers/s01-parse/prodenv-nginx-json.yaml:ro"
   -v "$temporary:/fixtures"
 )
+crowdsec_image="$(docker build --quiet logging/crowdsec)"
 docker run --rm "${crowdsec_mounts[@]}" -e COLLECTIONS=crowdsecurity/nginx \
-  -e DISABLE_ONLINE_API=true -e TEST_MODE=true crowdsecurity/crowdsec:v1.8.1 > "$temporary/crowdsec-config.log" 2>&1 || {
+  -e DISABLE_ONLINE_API=true -e TEST_MODE=true "$crowdsec_image" > "$temporary/crowdsec-config.log" 2>&1 || {
     tail -40 "$temporary/crowdsec-config.log"
     exit 1
   }
@@ -84,7 +86,7 @@ const events = Array.from({length: 20}, (_, index) => JSON.stringify({
 }));
 fs.writeFileSync(`${process.env.SECURITY_TEST_DIRECTORY}/probes.log`, events.join('\n') + '\n');
 NODE
-timeout --signal=TERM 15s docker run --name "$container-replay" "${crowdsec_mounts[@]}" --entrypoint crowdsec crowdsecurity/crowdsec:v1.8.1 \
+timeout --signal=TERM 15s docker run --name "$container-replay" "${crowdsec_mounts[@]}" --entrypoint crowdsec "$crowdsec_image" \
   -dsn file:///fixtures/probes.log -type prodenv-nginx > "$temporary/detection.log" 2>&1 || {
     result="$?"
     if [ "$result" != 124 ]; then
@@ -98,5 +100,5 @@ grep -q 'Ip 198.51.100.42 performed.*crowdsecurity/http-probing' "$temporary/det
 }
 echo 'CrowdSec parser and maintained HTTP probing scenario passed.'
 docker run --rm --entrypoint promtool -v "$PWD:/work:ro" -w /work \
-  prom/prometheus:v2.47.1 test rules test/web-security-rules.test.yml
+  prom/prometheus:v3.13.7 test rules test/web-security-rules.test.yml
 node test/web-security-integration.cjs
