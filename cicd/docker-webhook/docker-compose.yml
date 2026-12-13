@@ -1,6 +1,6 @@
 services:
    docker-webhook:
-    image: generaltao725/docker-webhook:0.10.0
+    image: generaltao725/docker-webhook:0.11.0
     restart: unless-stopped
     volumes: 
       - ./shared:/etc/webhook/shared
