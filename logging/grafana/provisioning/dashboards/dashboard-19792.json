@@ -445,12 +445,62 @@
                        ]
                    },
                    {
+                       "id": 9005,
+                       "title": "CPU Limit Used (%)",
+                       "type": "timeseries",
+                       "description": "Five-minute average CPU usage as a percentage of each container's configured CPU limit over the selected time range. Only containers with a reported CPU quota appear.",
+                       "datasource": {"type": "prometheus", "uid": "${DS_PROMETHEUS}"},
+                       "gridPos": {"h": 12, "w": 12, "x": 12, "y": 12},
+                       "fieldConfig": {
+                           "defaults": {
+                               "unit": "percent",
+                               "decimals": 1,
+                               "min": 0,
+                               "color": {"mode": "palette-classic"},
+                               "custom": {
+                                   "drawStyle": "line",
+                                   "lineInterpolation": "linear",
+                                   "lineWidth": 2,
+                                   "fillOpacity": 0,
+                                   "showPoints": "auto",
+                                   "spanNulls": false,
+                                   "axisSoftMax": 100,
+                                   "stacking": {"mode": "none", "group": "A"},
+                                   "thresholdsStyle": {"mode": "line"}
+                               },
+                               "thresholds": {
+                                   "mode": "absolute",
+                                   "steps": [
+                                       {"color": "green", "value": null},
+                                       {"color": "orange", "value": 80},
+                                       {"color": "red", "value": 90}
+                                   ]
+                               }
+                           },
+                           "overrides": []
+                       },
+                       "options": {
+                           "legend": {"showLegend": true, "displayMode": "table", "placement": "bottom", "calcs": ["lastNotNull", "max"]},
+                           "tooltip": {"mode": "multi", "sort": "desc"}
+                       },
+                       "targets": [
+                           {
+                               "refId": "A",
+                               "format": "time_series",
+                               "instant": false,
+                               "range": true,
+                               "legendFormat": "{{name}}",
+                               "expr": "max by (name) (100 * sum without (cpu) (rate(container_cpu_usage_seconds_total{job=\"cadvisor\",instance=~\"$host_instance\",image!=\"\",name!=\"\",name=~\"$container_name\",container_label_com_docker_compose_project=~\"$compose_project\"}[5m])) / ((container_spec_cpu_quota{job=\"cadvisor\"} > 0) / (container_spec_cpu_period{job=\"cadvisor\"} > 0)))"
+                           }
+                       ]
+                   },
+                   {
                        "id": 9004,
                        "title": "Container Storage",
                        "type": "table",
                        "description": "Filesystem usage reported by cAdvisor includes the container's writable layer and Docker log files where supported. Mounted volumes and bind mounts are excluded. N/A means cAdvisor did not report usage for that container.",
                        "datasource": {"type": "prometheus", "uid": "${DS_PROMETHEUS}"},
-                       "gridPos": {"h": 12, "w": 12, "x": 12, "y": 12},
+                       "gridPos": {"h": 12, "w": 12, "x": 0, "y": 24},
                        "fieldConfig": {
                            "defaults": {
                                "custom": {"align": "auto", "cellOptions": {"type": "auto"}, "filterable": true},
@@ -490,12 +540,51 @@
                        ]
                    },
                    {
+                       "id": 9006,
+                       "title": "Storage Used",
+                       "type": "timeseries",
+                       "description": "Filesystem bytes reported by cAdvisor over the selected time range. This covers the writable layer and Docker log files where supported. Mounted volumes and bind mounts are excluded.",
+                       "datasource": {"type": "prometheus", "uid": "${DS_PROMETHEUS}"},
+                       "gridPos": {"h": 12, "w": 12, "x": 12, "y": 24},
+                       "fieldConfig": {
+                           "defaults": {
+                               "unit": "bytes",
+                               "min": 0,
+                               "color": {"mode": "palette-classic"},
+                               "custom": {
+                                   "drawStyle": "line",
+                                   "lineInterpolation": "linear",
+                                   "lineWidth": 2,
+                                   "fillOpacity": 0,
+                                   "showPoints": "auto",
+                                   "spanNulls": false,
+                                   "stacking": {"mode": "none", "group": "A"}
+                               }
+                           },
+                           "overrides": []
+                       },
+                       "options": {
+                           "legend": {"showLegend": true, "displayMode": "table", "placement": "bottom", "calcs": ["lastNotNull", "max"]},
+                           "tooltip": {"mode": "multi", "sort": "desc"}
+                       },
+                       "targets": [
+                           {
+                               "refId": "A",
+                               "format": "time_series",
+                               "instant": false,
+                               "range": true,
+                               "legendFormat": "{{name}}",
+                               "expr": "max by (name) (container_fs_usage_bytes{job=\"cadvisor\",instance=~\"$host_instance\",image!=\"\",name!=\"\",name=~\"$container_name\",container_label_com_docker_compose_project=~\"$compose_project\"})"
+                           }
+                       ]
+                   },
+                   {
                        "collapsed":  true,
                        "gridPos":  {
                                        "h":  1,
                                        "w":  24,
                                        "x":  0,
-                                       "y":  24
+                                       "y":  36
                                    },
                        "id":  26,
                        "panels":  [
@@ -976,7 +1065,7 @@
                                        "h":  1,
                                        "w":  24,
                                        "x":  0,
-                                       "y":  25
+                                       "y":  37
                                    },
                        "id":  8,
                        "panels":  [
@@ -1835,7 +1924,7 @@
                                        "h":  1,
                                        "w":  24,
                                        "x":  0,
-                                       "y":  26
+                                       "y":  38
                                    },
                        "id":  45,
                        "panels":  [
@@ -3133,7 +3222,7 @@
                                        "h":  1,
                                        "w":  24,
                                        "x":  0,
-                                       "y":  27
+                                       "y":  39
                                    },
                        "id":  51,
                        "panels":  [
@@ -3627,7 +3716,7 @@
                                        "h":  1,
                                        "w":  24,
                                        "x":  0,
-                                       "y":  28
+                                       "y":  40
                                    },
                        "id":  53,
                        "panels":  [
@@ -3746,7 +3835,7 @@
                                        "h":  1,
                                        "w":  24,
                                        "x":  0,
-                                       "y":  29
+                                       "y":  41
                                    },
                        "id":  23,
                        "panels":  [
@@ -4773,7 +4862,7 @@
                                        "h":  1,
                                        "w":  24,
                                        "x":  0,
-                                       "y":  30
+                                       "y":  42
                                    },
                        "id":  63,
                        "panels":  [
@@ -9510,7 +9599,7 @@
     "timezone":  "",
     "title":  "cadvisor dashboard",
     "uid":  "9AJV_mnIk",
-    "version":  9,
+    "version":  10,
     "weekStart":  "",
     "gnetId":  19792,
     "x-upstream":  {
