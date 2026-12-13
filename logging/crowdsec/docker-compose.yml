@@ -1,6 +1,6 @@
 services:
   crowdsec:
-    image: crowdsecurity/crowdsec:v1.8.1
+    image: crowdsecurity/crowdsec:v1.8.3
     restart: unless-stopped
     environment:
       COLLECTIONS: crowdsecurity/nginx
