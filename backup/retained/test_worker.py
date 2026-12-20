@@ -2,7 +2,9 @@ import importlib.util
 import json
 import subprocess
 import tempfile
+import threading
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
 from unittest import mock
@@ -14,6 +16,44 @@ SPEC.loader.exec_module(WORKER)
 
 
 class RetainedWorkerTest(unittest.TestCase):
+    def test_restic_commands_wait_for_other_worker_and_release_after_failure(self):
+        with tempfile.TemporaryDirectory() as root:
+            config = {"stateDirectory": root, "repositorySuffix": "-retained", "commandTimeoutSeconds": 5}
+            entered = threading.Event()
+            release = threading.Event()
+            second_entered = threading.Event()
+
+            def command(arguments, command_config, **kwargs):
+                self.assertGreater(command_config["commandTimeoutSeconds"], 0)
+                self.assertLessEqual(command_config["commandTimeoutSeconds"], 5)
+                if arguments[-1] == "prune":
+                    entered.set()
+                    if not release.wait(3):
+                        raise TimeoutError("Test did not release prune")
+                    raise subprocess.CalledProcessError(11, arguments, stderr="repository is locked")
+                second_entered.set()
+                return "snapshot-id"
+
+            with mock.patch.dict("os.environ", {"BACKREST_REPOSITORY_URI": "test-repository"}), mock.patch.object(WORKER, "run", side_effect=command), ThreadPoolExecutor(max_workers=2) as executor:
+                first = executor.submit(WORKER.restic, ["prune"], config)
+                try:
+                    self.assertTrue(entered.wait(2))
+                    second = executor.submit(WORKER.restic, ["backup"], config)
+                    self.assertFalse(second_entered.wait(0.2))
+                finally:
+                    release.set()
+                with self.assertRaisesRegex(RuntimeError, "exit 11.*repository is locked"):
+                    first.result(timeout=3)
+                self.assertEqual(second.result(timeout=3), "snapshot-id")
+
+    def test_waiting_for_other_worker_is_bounded(self):
+        with tempfile.TemporaryDirectory() as root:
+            config = {"stateDirectory": root, "repositorySuffix": "-retained", "commandTimeoutSeconds": 1}
+            with mock.patch.dict("os.environ", {"BACKREST_REPOSITORY_URI": "test-repository"}), mock.patch.object(WORKER.fcntl, "flock", side_effect=BlockingIOError), mock.patch.object(WORKER.time, "monotonic", side_effect=[0, 0, 2]), mock.patch.object(WORKER.time, "sleep"), mock.patch.object(WORKER, "run") as run:
+                with self.assertRaisesRegex(TimeoutError, "waiting to run restic backup"):
+                    WORKER.restic(["backup"], config)
+                run.assert_not_called()
+
     def test_cleanup_keeps_last_confirmed_policy_when_feed_is_stale(self):
         with tempfile.TemporaryDirectory() as root:
             directory = Path(root) / "bot"
@@ -116,6 +156,7 @@ class RetainedWorkerTest(unittest.TestCase):
             (datetime(2026, 11, 4, 1, tzinfo=timezone.utc), {}, 3600),
             (datetime(2026, 11, 4, 3, tzinfo=timezone.utc), {}, 0),
             (datetime(2026, 11, 4, 3, tzinfo=timezone.utc), {"lastScheduledDate": "2026-11-04"}, 23 * 3600),
+            (datetime(2026, 11, 4, 3, tzinfo=timezone.utc), {"lastScheduledDate": "2026-11-04", "workerSuccess": 0}, 0),
             (datetime(2026, 11, 5, 3, tzinfo=timezone.utc), {"lastScheduledDate": "2026-11-04"}, 0),
         ]
         for now, state, delay in cases:
@@ -186,6 +227,39 @@ class RetainedWorkerTest(unittest.TestCase):
                     WORKER.main()
             cohorts.assert_not_called()
             upload.assert_called_once()
+
+    def test_failed_daily_cycle_retries_then_keeps_successful_daily_schedule(self):
+        with tempfile.TemporaryDirectory() as root:
+            config = json.loads(Path(__file__).with_name("config.json").read_text())
+            config.update(stateDirectory=root, metricsDirectory=root, snapshotProjects=[])
+            path = Path(root) / "config.json"
+            path.write_text(json.dumps(config))
+            today = datetime.now(timezone.utc).date().isoformat()
+            state_path = Path(root) / "backup.json"
+            state_path.write_text(json.dumps({"lastScheduledDate": today, "workerSuccess": 0}))
+            now = datetime.now(timezone.utc).replace(hour=3, minute=0)
+            sleeps = []
+
+            class StopAfterRetry(Exception):
+                pass
+
+            def sleep(seconds):
+                sleeps.append(seconds)
+                state = json.loads(state_path.read_text())
+                if len(sleeps) == 1:
+                    self.assertEqual(state["workerSuccess"], 0)
+                    self.assertEqual(WORKER.backup_delay(config, state, now), 0)
+                else:
+                    self.assertEqual(state["workerSuccess"], 1)
+                    self.assertGreater(WORKER.backup_delay(config, state, now), 0)
+                    raise StopAfterRetry
+
+            with mock.patch("sys.argv", ["worker", "--config", str(path)]), mock.patch.object(WORKER, "datetime", wraps=datetime) as clock, mock.patch.object(WORKER, "cycle", side_effect=[RuntimeError("repository is locked"), None]) as cycle, mock.patch.object(WORKER.time, "sleep", side_effect=sleep), mock.patch.object(WORKER.snapshot_exports, "backup_exports"):
+                clock.now.return_value = now
+                with self.assertRaises(StopAfterRetry):
+                    WORKER.main()
+            self.assertEqual(cycle.call_count, 2)
+            self.assertEqual(sleeps, [config["expiryIntervalSeconds"]] * 2)
 
 
 if __name__ == "__main__":

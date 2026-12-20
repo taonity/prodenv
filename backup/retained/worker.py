@@ -63,7 +63,29 @@ def run(arguments, config, **kwargs):
 
 def restic(arguments, config):
     env = {**os.environ, "RESTIC_REPOSITORY": os.environ["BACKREST_REPOSITORY_URI"].rstrip("/") + config["repositorySuffix"], "RESTIC_PASSWORD_FILE": os.environ.get("RESTIC_PASSWORD_FILE", "/run/secrets/backrest_repository_password"), "AWS_SHARED_CREDENTIALS_FILE": os.environ.get("AWS_SHARED_CREDENTIALS_FILE", "/run/secrets/backrest_aws_credentials")}
-    return run(["restic", "--retry-lock", "2m"] + arguments, config, env=env)
+    directory = Path(config["stateDirectory"])
+    directory.mkdir(parents=True, exist_ok=True)
+    repository = hashlib.sha256(env["RESTIC_REPOSITORY"].encode()).hexdigest()
+    deadline = time.monotonic() + config["commandTimeoutSeconds"]
+    # Prune needs an exclusive restic lock; serialize commands across workers
+    # without holding this lock during database restores or staging cleanup.
+    with (directory / f"repository-{repository}.lock").open("a") as lock:
+        while True:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise TimeoutError(f"Timed out waiting to run restic {arguments[0]}")
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                time.sleep(min(0.1, remaining))
+        command_config = {**config, "commandTimeoutSeconds": deadline - time.monotonic()}
+        if command_config["commandTimeoutSeconds"] <= 0:
+            raise TimeoutError(f"Timed out waiting to run restic {arguments[0]}")
+        try:
+            return run(["restic", "--retry-lock", "2m"] + arguments, command_config, env=env)
+        except subprocess.CalledProcessError as error:
+            raise RuntimeError(f"restic {arguments[0]} failed (exit {error.returncode}): {error.stderr or error}") from error
 
 
 @contextmanager
@@ -324,7 +346,7 @@ def backup_delay(config, state, now):
         raise ValueError("backupScheduleTimeUtc must use 24-hour HH:MM format")
     today = now.date().isoformat()
     due = now.replace(hour=scheduled.hour, minute=scheduled.minute, second=0, microsecond=0)
-    if state.get("lastScheduledDate") == today:
+    if state.get("lastScheduledDate") == today and state.get("workerSuccess") != 0:
         due += timedelta(days=1)
     return max(0, (due - now).total_seconds())
 
@@ -356,11 +378,12 @@ def main():
                 snapshot_exports.expire_legacy(config, restic)
                 state.update(lastSuccess=int(time.time()), success=1)
             elif options.once or backup_delay(config, state, datetime.now(timezone.utc)) == 0:
-                state.update(workerTimestamp=int(time.time()), lastScheduledDate=datetime.now(timezone.utc).date().isoformat())
+                state.update(workerTimestamp=int(time.time()))
                 atomic_json(state_file, state)
                 write_metrics(config, state)
                 cycle(config, state)
                 state["workerSuccess"] = 1
+                state["lastScheduledDate"] = datetime.now(timezone.utc).date().isoformat()
         except Exception as error:
             success = False
             state["success" if options.expiry_only else "workerSuccess"] = 0
@@ -377,8 +400,7 @@ def main():
         write_metrics(config, state, options.expiry_only)
         if options.once:
             return 0 if success else 1
-        if options.expiry_only or config.get("snapshotProjects"):
-            time.sleep(config["expiryIntervalSeconds"])
+        time.sleep(config["expiryIntervalSeconds"])
 
 
 if __name__ == "__main__":
