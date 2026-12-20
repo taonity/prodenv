@@ -30,6 +30,7 @@
       "paths": [
         "/userdata"
       ],
+      "excludes": ["/userdata/artist-insight*"],
       "schedule": {
         "cron": "30 1 * * *",
         "clock": "CLOCK_LOCAL"

@@ -1,6 +1,13 @@
 groups:
   - name: retained-backups
     rules:
+      - alert: ShortSnapshotBackupFailed
+        expr: prodenv_backup_short_snapshot_success{job="node"} == 0 or time() - prodenv_backup_short_snapshot_snapshot_timestamp_seconds{job="node"} > 28800 or time() - prodenv_backup_short_snapshot_validation_timestamp_seconds{job="node"} > 28800
+        for: 10m
+        labels: {severity: critical}
+        annotations:
+          summary: "{{ $labels.project }} short-lived database backup is failing or stale"
+          description: "Check postgres-export and sinair-llm-bot-retained-backup. Artist Insight exports expire after twelve hours, including when new backups fail."
       - alert: BackupRetentionPolicyStale
         expr: time() - prodenv_backup_policy_timestamp_seconds{job="node"} > 600
         for: 5m

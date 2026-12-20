@@ -12,6 +12,7 @@ import time
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+import snapshot_exports
 
 
 MANAGED_TAG = "managed-by:prodenv-retained-v1"
@@ -343,7 +344,7 @@ def main():
     while True:
         if not options.expiry_only and not options.once:
             delay = backup_delay(config, state, datetime.now(timezone.utc))
-            if delay:
+            if delay and not config.get("snapshotProjects"):
                 time.sleep(delay)
                 continue
         success = True
@@ -352,8 +353,9 @@ def main():
                 state.update(lastAttempt=int(time.time()))
                 write_metrics(config, state, True)
                 expire(config)
+                snapshot_exports.expire_legacy(config, restic)
                 state.update(lastSuccess=int(time.time()), success=1)
-            else:
+            elif options.once or backup_delay(config, state, datetime.now(timezone.utc)) == 0:
                 state.update(workerTimestamp=int(time.time()), lastScheduledDate=datetime.now(timezone.utc).date().isoformat())
                 atomic_json(state_file, state)
                 write_metrics(config, state)
@@ -363,11 +365,19 @@ def main():
             success = False
             state["success" if options.expiry_only else "workerSuccess"] = 0
             print(f"Retained backup operation failed: {error}", flush=True)
+        # Uploads and restore drills run in the backup worker, never in the expiry
+        # process: a slow database restore must not postpone anyone's erasure.
+        if not options.expiry_only:
+            try:
+                snapshot_exports.backup_exports(config, state, restic, run)
+            except Exception as error:
+                print(f"Short-lived snapshot backup failed: {error}", flush=True)
+                success = False
         atomic_json(state_file, state)
         write_metrics(config, state, options.expiry_only)
         if options.once:
             return 0 if success else 1
-        if options.expiry_only:
+        if options.expiry_only or config.get("snapshotProjects"):
             time.sleep(config["expiryIntervalSeconds"])
 
 

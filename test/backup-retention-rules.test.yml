@@ -4,6 +4,18 @@ evaluation_interval: 1m
 tests:
   - interval: 1m
     input_series:
+      - series: 'prodenv_backup_short_snapshot_success{job="node",instance="host",project="artist-insight-service-prod"}'
+        values: '0+0x30'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: ShortSnapshotBackupFailed
+        exp_alerts:
+          - exp_labels: {job: node, instance: host, project: artist-insight-service-prod, severity: critical}
+            exp_annotations:
+              summary: "artist-insight-service-prod short-lived database backup is failing or stale"
+              description: "Check postgres-export and sinair-llm-bot-retained-backup. Artist Insight exports expire after twelve hours, including when new backups fail."
+  - interval: 1m
+    input_series:
       - series: 'up{job="node",instance="host"}'
         values: '1+0x30'
       - series: 'prodenv_backup_retention_success{job="node",instance="host"}'

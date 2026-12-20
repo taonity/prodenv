@@ -5,6 +5,10 @@
   "metricsDirectory": "/metrics",
   "stateDirectory": "/state",
   "expectedProjects": ["sinair-llm-bot-prod"],
+  "snapshotProjects": [
+    {"project": "artist-insight-service-prod", "required": true},
+    {"project": "artist-insight-service-stage", "required": false}
+  ],
   "allowedProjects": ["sinair-llm-bot-prod", "sinair-llm-bot-stage"],
   "backupScheduleTimeUtc": "02:00",
   "expiryIntervalSeconds": 300,

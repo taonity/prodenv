@@ -46,7 +46,7 @@ groups:
             relativeTimeRange: {from: 600, to: 0}
             model:
               refId: A
-              expr: max by (finding, project, dataset, severity) (label_replace(ALERTS{alertstate="firing",alertname=~"RetainedBackup.*|BackupRecordExpiryFailed|BackupRetentionPolicyStale|ProjectBackupExportOverdue|BackupRestore.*|BackupSnapshotOverdue|BackupMetricsUnreadable"}, "finding", "$1", "alertname", "(.*)")) or vector(0)
+              expr: max by (finding, project, dataset, severity) (label_replace(ALERTS{alertstate="firing",alertname=~"RetainedBackup.*|ShortSnapshotBackupFailed|BackupRecordExpiryFailed|BackupRetentionPolicyStale|ProjectBackupExportOverdue|BackupRestore.*|BackupSnapshotOverdue|BackupMetricsUnreadable"}, "finding", "$1", "alertname", "(.*)")) or vector(0)
               instant: true
               range: false
               intervalMs: 1000

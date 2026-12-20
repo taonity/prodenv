@@ -8,6 +8,7 @@ import subprocess
 import tempfile
 import time
 import unittest
+import hashlib
 from unittest import mock
 from datetime import datetime, timezone
 
@@ -19,6 +20,25 @@ SPEC.loader.exec_module(WORKER)
 
 @unittest.skipUnless(os.environ.get("RUN_BACKUP_INTEGRATION") == "1", "Enable PostgreSQL/restic integration checks explicitly")
 class RetainedIntegrationTest(unittest.TestCase):
+    def test_artist_insight_dump_upload_restore_and_database_cleanup(self):
+        import snapshot_exports
+        config = {**self.config, "snapshotProjects": [{"project": "artist-insight-fixture", "required": True}]}
+        source = Path(config["coreRoot"]) / "artist-insight-fixture/postgres"
+        source.mkdir(parents=True)
+        (source.parent / ".backup.lock").touch()
+        WORKER.run(["psql", "-X", "-U", "postgres", "-c", "CREATE TABLE IF NOT EXISTS spotify_user (spotify_id text PRIMARY KEY)"], config)
+        WORKER.run(["pg_dump", "--format=custom", "--file", str(source / "database.dump")], config)
+        (source / "globals.sql").write_text("-- fictional integration roles\n")
+        start = int(time.time())
+        stamp = datetime.fromtimestamp(start, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        (source / "metadata.txt").write_text(f"created_at={stamp}\nexpires_at={start + 43200}\n")
+        (source / "checksums.sha256").write_text("".join(f"{hashlib.sha256(path.read_bytes()).hexdigest()}  {path.name}\n" for path in sorted(source.iterdir())))
+        state = {}
+        snapshot_exports.backup_exports(config, state, WORKER.restic, WORKER.run)
+        self.assertEqual(state["snapshotExports"]["artist-insight-fixture"]["success"], 1)
+        remaining = WORKER.run(["psql", "-X", "-U", "postgres", "-tAc", "SELECT count(*) FROM pg_database WHERE datname = 'retained_validation'"], config)
+        self.assertEqual(remaining.strip(), "0")
+
     @classmethod
     def setUpClass(cls):
         cls.temporary = tempfile.TemporaryDirectory(prefix="retained-integration-")

@@ -162,6 +162,31 @@ class RetainedWorkerTest(unittest.TestCase):
             self.assertIn('export_timestamp_seconds{project="bot",dataset="chat"} 0', output)
             self.assertNotIn('project="monitoring"', output)
 
+    def test_expiration_process_never_runs_uploads_or_restore_drills(self):
+        with tempfile.TemporaryDirectory() as root:
+            config = json.loads(Path(__file__).with_name("config.json").read_text())
+            config.update(stateDirectory=root, metricsDirectory=root)
+            path = Path(root) / "config.json"
+            path.write_text(json.dumps(config))
+            with mock.patch("sys.argv", ["worker", "--config", str(path), "--expiry-only", "--once"]), mock.patch.object(WORKER, "expire") as expire, mock.patch.object(WORKER.snapshot_exports, "expire_legacy"), mock.patch.object(WORKER.snapshot_exports, "backup_exports") as upload:
+                self.assertEqual(WORKER.main(), 0)
+            expire.assert_called_once()
+            upload.assert_not_called()
+
+    def test_short_snapshot_uploads_run_between_daily_cohort_backups(self):
+        with tempfile.TemporaryDirectory() as root:
+            config = json.loads(Path(__file__).with_name("config.json").read_text())
+            config.update(stateDirectory=root, metricsDirectory=root)
+            path = Path(root) / "config.json"
+            path.write_text(json.dumps(config))
+            class StopAfterFirstSweep(Exception):
+                pass
+            with mock.patch("sys.argv", ["worker", "--config", str(path)]), mock.patch.object(WORKER, "backup_delay", return_value=3600), mock.patch.object(WORKER.time, "sleep", side_effect=StopAfterFirstSweep), mock.patch.object(WORKER, "cycle") as cohorts, mock.patch.object(WORKER.snapshot_exports, "backup_exports") as upload:
+                with self.assertRaises(StopAfterFirstSweep):
+                    WORKER.main()
+            cohorts.assert_not_called()
+            upload.assert_called_once()
+
 
 if __name__ == "__main__":
     unittest.main()

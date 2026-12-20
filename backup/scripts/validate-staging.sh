@@ -16,6 +16,8 @@ for project_dir in "$staging_root"/*; do
   if [ ! -d "$project_dir" ]; then
     continue
   fi
+  # Artist Insight is uploaded and validated by the short-lived retention worker.
+  case "${project_dir##*/}" in artist-insight*) continue ;; esac
   project_count=$((project_count + 1))
   sh "$script_dir/validate-export.sh" "$project_dir" "$max_age_hours"
 done
