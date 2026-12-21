@@ -1,7 +1,69 @@
 rule_files:
   - ../logging/prometheus/backup-retention-alerts.yml
+  - ../logging/prometheus/host-health-alerts.yml
 evaluation_interval: 1m
 tests:
+  - name: stopped applications stay quiet and resume automatically
+    interval: 1m
+    input_series:
+      - series: 'up{job="node",instance="host"}'
+        values: '1+0x1800'
+      - series: 'prodenv_health_last_run_timestamp_seconds{job="node",instance="host"}'
+        values: '0+60x1800'
+      - series: 'prodenv_health_collector_success{job="node",instance="host",collector="system"}'
+        values: '1+0x1800'
+      - series: 'prodenv_health_container_running{job="node",instance="host",project="any-app",service="backend"}'
+        values: '0+0x20 1+0x1600 0+0x179'
+      - series: 'prodenv_health_container_running{job="node",instance="host",project="any-app",service="postgres-export"}'
+        values: '1+0x1800'
+      - series: 'prodenv_backup_dataset_enabled{job="node",instance="host",project="any-app",dataset="chat"}'
+        values: '1+0x1800'
+      - series: 'prodenv_backup_dataset_export_timestamp_seconds{job="node",instance="host",project="any-app",dataset="chat"}'
+        values: '-10000000+0x1800'
+      - series: 'prodenv_backup_dataset_snapshot_timestamp_seconds{job="node",instance="host",project="any-app",dataset="chat"}'
+        values: '-10000000+0x1800'
+      - series: 'prodenv_backup_dataset_validation_timestamp_seconds{job="node",instance="host",project="any-app",dataset="chat"}'
+        values: '-10000000+0x1800'
+      - series: 'prodenv_backup_policy_timestamp_seconds{job="node",instance="host",project="any-app"}'
+        values: '-10000000+0x1800'
+      - series: 'prodenv_backup_short_snapshot_success{job="node",instance="host",project="any-app"}'
+        values: '0+0x1800'
+      - series: 'prodenv_backup_retained_worker_success{job="node",instance="host"}'
+        values: '0+0x1800'
+      - series: 'prodenv_backup_retained_worker_last_run_timestamp_seconds{job="node",instance="host"}'
+        values: '0+60x1800'
+      - series: 'prodenv_backup_restore_validation_enabled{job="node",instance="host",project="any-app"}'
+        values: '1+0x1800'
+      - series: 'prodenv_backup_restore_validation_last_attempt_success{job="node",instance="host",project="any-app"}'
+        values: '0+0x1800'
+      - series: 'prodenv_backup_restore_validation_last_attempt_timestamp_seconds{job="node",instance="host",project="any-app"}'
+        values: '0+0x1800'
+    promql_expr_test:
+      - expr: count(ALERTS{alertstate="firing",alertname=~"ShortSnapshotBackupFailed|BackupRetentionPolicyStale|ProjectBackupExportOverdue|RetainedBackupSnapshotOverdue|RetainedBackupRestoreOverdue|RetainedBackupWorkerFailed|BackupRestoreOverdue|BackupRestoreValidationFailed"}) or vector(0)
+        eval_time: 15m
+        exp_samples: [{labels: '{}', value: 0}]
+      - expr: count(ALERTS{alertstate="firing",alertname=~"ShortSnapshotBackupFailed|BackupRetentionPolicyStale|ProjectBackupExportOverdue|RetainedBackupSnapshotOverdue|RetainedBackupRestoreOverdue|RetainedBackupWorkerFailed|BackupRestoreOverdue|BackupRestoreValidationFailed"}) or vector(0)
+        eval_time: 26h
+        exp_samples: [{labels: '{}', value: 8}]
+      - expr: count(ALERTS{alertstate="firing",alertname=~"ShortSnapshotBackupFailed|BackupRetentionPolicyStale|ProjectBackupExportOverdue|RetainedBackupSnapshotOverdue|RetainedBackupRestoreOverdue|RetainedBackupWorkerFailed|BackupRestoreOverdue|BackupRestoreValidationFailed"}) or vector(0)
+        eval_time: 28h
+        exp_samples: [{labels: '{}', value: 0}]
+  - name: stale inventory must not hide backup failures
+    interval: 1m
+    input_series:
+      - series: 'prodenv_health_last_run_timestamp_seconds{job="node",instance="host"}'
+        values: '1+0x40'
+      - series: 'prodenv_health_collector_success{job="node",instance="host",collector="system"}'
+        values: '1+0x40'
+      - series: 'prodenv_backup_policy_timestamp_seconds{job="node",instance="host",project="removed-app"}'
+        values: '-10000+0x40'
+    promql_expr_test:
+      - expr: count(ALERTS{alertstate="firing",alertname="BackupRetentionPolicyStale"}) or vector(0)
+        eval_time: 5m
+        exp_samples: [{labels: '{}', value: 0}]
+      - expr: count(ALERTS{alertstate="firing",alertname="BackupRetentionPolicyStale"}) or vector(0)
+        eval_time: 30m
+        exp_samples: [{labels: '{}', value: 1}]
   - interval: 1m
     input_series:
       - series: 'prodenv_backup_short_snapshot_success{job="node",instance="host",project="artist-insight-service-prod"}'

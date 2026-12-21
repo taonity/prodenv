@@ -9,6 +9,7 @@ import tempfile
 import time
 from datetime import datetime
 from pathlib import Path
+from project_status import project_running
 
 
 MANAGED_TAG = "managed-by:prodenv-retained-v1"
@@ -99,6 +100,8 @@ def backup_exports(config, state, restic, run):
     failures = []
     for entry in projects:
         project = entry["project"]
+        if not project_running(project, config["metricsDirectory"]):
+            continue
         root = Path(config["coreRoot"]) / project
         values = results.setdefault(project, {})
         if not root.exists() and not entry.get("required", False):
@@ -144,6 +147,8 @@ def write_metrics(config, results):
     lines = []
     for entry in config.get("snapshotProjects", []):
         project = entry["project"]
+        if not project_running(project, config["metricsDirectory"]):
+            continue
         values = results.get(project, {})
         if not entry.get("required", False) and not values:
             continue

@@ -2,3 +2,7 @@
 !backup/
 !backup/retained/
 !backup/retained/**
+!backup/scripts/
+!backup/scripts/project-running.sh
+!backup/scripts/validate-staging.sh
+!backup/scripts/validate-export.sh

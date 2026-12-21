@@ -8,6 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
 from unittest import mock
+from test_project_status import write_health
 
 
 SPEC = importlib.util.spec_from_file_location("retained_worker", Path(__file__).with_name("worker.py"))
@@ -16,6 +17,70 @@ SPEC.loader.exec_module(WORKER)
 
 
 class RetainedWorkerTest(unittest.TestCase):
+    def test_deactivated_project_still_expires_under_last_saved_policy(self):
+        with tempfile.TemporaryDirectory() as root:
+            project = Path(root) / "bot"
+            cohort = project / "current/chat/1970-01-01"
+            cohort.mkdir(parents=True)
+            (project / ".backup.lock").touch()
+            (project / "policy.json").write_text(json.dumps({"updatedAt": 0, "retentionSeconds": {"chat": 86400}}))
+            (cohort / "metadata.json").write_text(json.dumps({"dataset": "chat", "recordDate": "1970-01-01", "expiresAt": 2419200}))
+            snapshot = {"id": "old", "tags": ["project:bot", "dataset:chat", "record-date:1970-01-01", "expires-at:2419200"]}
+            config = {"stagingRoot": root, "stateDirectory": str(Path(root) / "state"), "allowedProjects": [], "expirySafetySeconds": 3600}
+            with mock.patch.object(WORKER.time, "time", return_value=172800), mock.patch.object(WORKER, "restic", side_effect=[json.dumps([snapshot]), "", ""]) as restic:
+                self.assertEqual(WORKER.expire(config), 1)
+            self.assertEqual(restic.call_args_list[1].args[0], ["forget", "old"])
+            self.assertEqual(restic.call_args_list[2].args[0], ["prune", "--max-unused", "0"])
+            self.assertFalse(cohort.exists())
+
+    def test_stopped_project_stops_uploads_and_removes_old_alert_metrics(self):
+        with tempfile.TemporaryDirectory() as root:
+            project = Path(root) / "bot/current/chat/2026-01-01"
+            project.mkdir(parents=True)
+            (project / "metadata.json").write_text("{}")
+            config = {"stagingRoot": root, "coreRoot": root, "metricsDirectory": root, "allowedProjects": ["bot"], "expectedProjects": ["bot"]}
+            write_health(root, {"bot": 0})
+            state = {"bot/chat": {"success": 0, "exportTimestamp": 1}, "workerSuccess": 1}
+            with mock.patch.object(WORKER, "restic", return_value="[]"), mock.patch.object(WORKER, "backup_cohort") as upload:
+                WORKER.cycle(config, state)
+                upload.assert_not_called()
+            WORKER.write_metrics(config, state)
+            WORKER.write_metrics(config, {"success": 1}, expiry_only=True)
+            backup_metrics = (Path(root) / "retained-backup.prom").read_text()
+            expiry_metrics = (Path(root) / "retained-expiry.prom").read_text()
+            self.assertNotIn('project="bot"', backup_metrics + expiry_metrics)
+            self.assertIn("prodenv_backup_retention_success 1", expiry_metrics)
+            write_health(root, {"bot": 1})
+            WORKER.write_metrics(config, state)
+            self.assertIn('project="bot"', (Path(root) / "retained-backup.prom").read_text())
+
+    def test_stopped_staging_exports_do_not_hide_active_failures(self):
+        backup_root = Path(__file__).resolve().parents[1]
+        script = backup_root / "scripts/validate-staging.sh"
+        with tempfile.TemporaryDirectory() as root:
+            active = Path(root) / "active/postgres"
+            active.mkdir(parents=True)
+            (active / "database.dump").write_text("dump")
+            (active.parent / ".last-success").write_text(str(int(WORKER.time.time())))
+            (Path(root) / "stopped").mkdir()
+            (Path(root) / "stopped/.last-success").write_text("1")
+            metrics = Path(root) / ".metrics"
+            write_health(metrics, {"active": 1, "stopped": 0})
+            arguments = ["sh", str(script), root, "26"]
+            environment = {**WORKER.os.environ, "METRICS_DIRECTORY": str(metrics)}
+            result = subprocess.run(arguments, capture_output=True, text=True, env=environment)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            result = subprocess.run(arguments, capture_output=True, text=True, env={**environment, "METRICS_DIRECTORY": str(metrics / "missing")})
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("stale", result.stderr)
+            (active.parent / ".last-success").write_text("1")
+            result = subprocess.run(arguments, capture_output=True, text=True, env=environment)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("stale", result.stderr)
+            write_health(metrics, {"active": 0, "stopped": 0})
+            result = subprocess.run(arguments, capture_output=True, text=True, env=environment)
+            self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_restic_commands_wait_for_other_worker_and_release_after_failure(self):
         with tempfile.TemporaryDirectory() as root:
             config = {"stateDirectory": root, "repositorySuffix": "-retained", "commandTimeoutSeconds": 5}

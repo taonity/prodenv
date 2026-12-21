@@ -13,6 +13,7 @@ from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 import snapshot_exports
+from project_status import project_running
 
 
 MANAGED_TAG = "managed-by:prodenv-retained-v1"
@@ -130,9 +131,17 @@ def expiry(snapshot, config, policies=None):
     return stamp - config["expirySafetySeconds"]
 
 
+def retained_projects(config):
+    projects = set(config["allowedProjects"])
+    root = Path(config["stagingRoot"])
+    if root.exists():
+        projects.update(path.name for path in root.iterdir() if path.is_dir() and (path / ".backup.lock").is_file())
+    return sorted(projects)
+
+
 def current_policies(config):
     result = {}
-    for project in config["allowedProjects"]:
+    for project in retained_projects(config):
         path = Path(config["stagingRoot"]) / project / "policy.json"
         if not path.exists():
             path = Path(config["stagingRoot"]) / project / "current/metadata.json"
@@ -151,10 +160,7 @@ def expire(config):
     forget_snapshots(expired, config)
     prune_pending(config)
     root = Path(config["stagingRoot"])
-    projects = set(config["allowedProjects"])
-    if root.exists():
-        projects.update(path.name for path in root.iterdir() if path.is_dir() and (path / ".backup.lock").is_file())
-    for project in sorted(projects):
+    for project in retained_projects(config):
         project_root = root / project
         project_root.mkdir(parents=True, exist_ok=True)
         with (project_root / ".backup.lock").open("a") as lock:
@@ -242,17 +248,20 @@ def write_metrics(config, state, expiry_only=False):
         for key, name in (("lastAttempt", "last_attempt_timestamp_seconds"), ("lastSuccess", "last_success_timestamp_seconds"), ("success", "success")):
             lines.append(f"prodenv_backup_retention_{name} {state.get(key, 0)}")
         for project in config.get("expectedProjects", []):
+            if not project_running(project, directory):
+                continue
             path = Path(config["stagingRoot"]) / project / "policy.json"
             stamp = json.loads(path.read_text())["updatedAt"] if path.exists() else 0
             lines.append(f'prodenv_backup_policy_timestamp_seconds{{project="{project}"}} {stamp}')
     else:
         lines.append(f"prodenv_backup_retained_worker_success {state.get('workerSuccess', 0)}")
         lines.append(f"prodenv_backup_retained_worker_last_run_timestamp_seconds {state.get('workerTimestamp', 0)}")
-        expected = {(project, dataset) for project in config["expectedProjects"] for dataset in ("core", "chat", "audit")}
+        active = {project for project in config["allowedProjects"] if project_running(project, directory)}
+        expected = {(project, dataset) for project in config["expectedProjects"] if project in active for dataset in ("core", "chat", "audit")}
         for key in state:
             if "/" in key:
                 project, dataset = key.split("/", 1)
-                if project in config["allowedProjects"] and dataset in ("core", "chat", "audit"):
+                if project in active and dataset in ("core", "chat", "audit"):
                     expected.add((project, dataset))
         for project, dataset in sorted(expected):
             labels = f'project="{project}",dataset="{dataset}"'
@@ -276,17 +285,18 @@ def validation_due(config, values, now):
 
 def cycle(config, state):
     failures = []
+    active = [project for project in config["allowedProjects"] if project_running(project, config["metricsDirectory"])]
     for key in list(state):
         if "/" in key:
             project, dataset = key.split("/", 1)
             if project not in config["allowedProjects"] or dataset not in ("core", "chat", "audit"):
                 del state[key]
     snapshots = json.loads(restic(["snapshots", "--json", "--tag", MANAGED_TAG], config)) or []
-    for project in config["allowedProjects"]:
+    for project in active:
         path = Path(config["coreRoot"]) / project / ".last-success"
         if path.exists() or project in config["expectedProjects"]:
             state[f"{project}/core"] = {"exportTimestamp": int(path.read_text()) if path.exists() else 0, "success": int(path.exists())}
-    for project in config["allowedProjects"]:
+    for project in active:
         root = Path(config["stagingRoot"]) / project
         if not root.exists():
             continue

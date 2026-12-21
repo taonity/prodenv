@@ -10,9 +10,22 @@ from pathlib import Path
 from unittest import mock
 
 import snapshot_exports as snapshots
+from test_project_status import write_health
 
 
 class SnapshotExportsTest(unittest.TestCase):
+    def test_stopped_app_skips_missing_exports_and_resumes_after_start(self):
+        write_health(self.config["metricsDirectory"], {"artist-insight-service-prod": 0})
+        state = {"snapshotExports": {"artist-insight-service-prod": {"success": 0}}}
+        restic = mock.Mock(return_value="[]")
+        snapshots.backup_exports(self.config, state, restic, mock.Mock())
+        metrics = Path(self.config["metricsDirectory"]) / "short-snapshots.prom"
+        self.assertNotIn("artist-insight-service-prod", metrics.read_text())
+        write_health(self.config["metricsDirectory"], {"artist-insight-service-prod": 1})
+        with self.assertRaises(RuntimeError):
+            snapshots.backup_exports(self.config, state, restic, mock.Mock())
+        self.assertIn('success{project="artist-insight-service-prod"} 0', metrics.read_text())
+
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory()
         self.addCleanup(self.temporary.cleanup)
