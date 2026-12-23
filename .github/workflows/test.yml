@@ -23,7 +23,7 @@ jobs:
   test:
     runs-on: ubuntu-22.04
     steps:
-      - uses: actions/checkout@v3
+      - uses: actions/checkout@v7
 
       - name: Test container vulnerability alerts
         run: python3 -m unittest discover -s logging/vulnerability-scan -p 'test_*.py'
