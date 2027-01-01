@@ -1,6 +1,6 @@
 services:
   prometheus:
-    image: prom/prometheus:v3.13.7
+    image: prom/prometheus:v3.17.0
     restart: unless-stopped
     volumes:
       - ./backup-retention-alerts.yml:/etc/prometheus/backup-retention-alerts.yml:ro
