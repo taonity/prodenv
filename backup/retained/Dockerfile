@@ -1,4 +1,4 @@
-FROM postgres:16.16-alpine
+FROM postgres:19.0-alpine
 
 RUN apk add --no-cache python3 restic
 COPY backup/retained /retained-worker
